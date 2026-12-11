@@ -97,6 +97,13 @@
     padding: 8px 16px; border-radius: 8px; font-size: 14px; color: #fff; background: rgba(0, 0, 0, 0.6);
     opacity: 0; transition: opacity 0.4s; pointer-events: none;
   }
+  /* 左上角的音乐按钮：播放时会转 */
+  #musicBtn { position: fixed; left: 14px; top: 14px; z-index: 4; width: 38px; height: 38px; padding: 0;
+    border-radius: 50%; font-size: 18px; line-height: 38px; cursor: pointer; color: #ffe8b5;
+    border: 1px solid rgba(255, 220, 150, 0.5); background: rgba(20, 30, 70, 0.55); }
+  #musicBtn.on { animation: spin 4s linear infinite; }
+  #musicBtn.off { opacity: 0.55; text-decoration: line-through; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -119,6 +126,9 @@
   <button id="copyBtn">复制链接</button>
 </div>
 <div id="toast"></div>
+<!-- 背景音乐：想换歌就把 music/bgm.mp3 换成你自己的 mp3（文件名保持不变） -->
+<audio id="bgm" src="music/bgm.mp3" loop preload="auto"></audio>
+<button id="musicBtn" class="off" title="音乐">🎵</button>
 
 <!-- 旧版 iOS 微信不支持 importmap，用这个补上 -->
 <script async src="lib/es-module-shims.js"></script>
@@ -1506,6 +1516,36 @@ document.getElementById('copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(shareUrl()); toast('链接已复制'); }
   catch { toast(shareUrl()); }
 };
+
+// ================= 背景音乐 =================
+// 手机浏览器不允许自动出声，必须在用户点一下之后才能播放：
+// 点“开始”、点屏幕任何地方、或在微信里打开时（WeixinJSBridgeReady）都会尝试播放。
+const bgm = document.getElementById('bgm');
+const musicBtn = document.getElementById('musicBtn');
+bgm.volume = 0.6;
+let musicWanted = true;          // 用户没有手动关掉音乐
+function setMusicIcon() {
+  musicBtn.className = bgm.paused ? 'off' : 'on';
+}
+function playMusic() {
+  if (!musicWanted) return;
+  const p = bgm.play();
+  if (p) p.then(setMusicIcon).catch(setMusicIcon);
+}
+musicBtn.onclick = e => {
+  e.stopPropagation();
+  if (bgm.paused) { musicWanted = true; playMusic(); }
+  else { musicWanted = false; bgm.pause(); setMusicIcon(); }
+};
+bgm.addEventListener('play', setMusicIcon);
+bgm.addEventListener('pause', setMusicIcon);
+document.getElementById('goBtn').addEventListener('click', playMusic);
+['touchstart', 'click'].forEach(ev =>
+  document.addEventListener(ev, e => { if (e.target !== musicBtn && bgm.paused) playMusic(); }, { passive: true }));
+// 微信内置浏览器：拿到 WeixinJSBridge 后可以直接播放（带 ?to= 的链接也能有声音）
+if (window.WeixinJSBridge) WeixinJSBridge.invoke('getNetworkType', {}, playMusic);
+else document.addEventListener('WeixinJSBridgeReady', () => WeixinJSBridge.invoke('getNetworkType', {}, playMusic), false);
+if (params.get('to')) playMusic();   // 有些浏览器允许，不允许就等用户点一下
 
 // ================= 镜头：故事发生时靠近礼物，圣诞树炸出来时拉远看整棵树 =================
 function updateCamera(t) {
