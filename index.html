@@ -1,0 +1,1568 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merry Christmas</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎄</text></svg>">
+<!-- 手写体字体：Great Vibes（英文）和 马善政（中文毛笔字） -->
+<!-- 字体放在本站 fonts/ 里（国内打不开 Google Fonts），不阻塞页面加载 -->
+<link rel="stylesheet" href="fonts.css" media="print" onload="this.media='all'">
+<meta name="description" content="一棵送给你的圣诞树 🎄">
+<style>
+  html, body { margin: 0; height: 100%; background: #01030c; overflow: hidden;
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  canvas { display: block; }
+
+  /* 开始界面 */
+  #start {
+    position: fixed; inset: 0; z-index: 2;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(25, 45, 120, 0.5), rgba(1, 3, 12, 0.92));
+    transition: opacity 0.8s ease;
+  }
+  #start.hide { opacity: 0; pointer-events: none; }
+  .box { text-align: center; color: #e6eeff; padding: 32px; }
+  .box h1 {
+    margin: 0 0 26px; font-weight: 400; font-size: clamp(40px, 8vw, 64px);
+    font-family: "Great Vibes", "Segoe Script", "Brush Script MT", cursive; color: #ffe8b5;
+    text-shadow: 0 0 10px rgba(255, 200, 120, 0.7), 0 0 30px rgba(255, 170, 80, 0.4);
+  }
+  .box input {
+    display: block; margin: 0 auto 16px; width: min(72vw, 300px); padding: 12px 16px;
+    font-size: 17px; text-align: center; color: #fff; outline: none;
+    border-radius: 999px; border: 1px solid rgba(140, 170, 255, 0.55);
+    background: rgba(255, 255, 255, 0.06); box-shadow: 0 0 18px rgba(90, 130, 255, 0.3);
+  }
+  .box input::placeholder { color: rgba(220, 230, 255, 0.5); }
+  .box button {
+    padding: 10px 32px; font-size: 16px; letter-spacing: 0.15em;
+    border: none; border-radius: 999px; cursor: pointer; color: #fff;
+    background: linear-gradient(90deg, #3a63ff, #9a7bff); box-shadow: 0 0 22px rgba(110, 130, 255, 0.6);
+  }
+
+  /* 树右边的贺卡：Merry Christmas + To 名字 + 祝福 */
+  #card { position: fixed; left: 50%; right: 4%; top: 20%; color: #fff; pointer-events: none; }
+  #merryWrap { position: relative; display: inline-block; }
+  #merry {
+    padding: 0.1em 0.4em 0.25em 0.1em; white-space: nowrap;
+    font-family: "Great Vibes", "Segoe Script", "Brush Script MT", cursive;
+    font-size: clamp(46px, 7vw, 112px); line-height: 1.1; color: #ffe8b5;
+    text-shadow: 0 0 6px rgba(255, 210, 140, 0.9), 0 0 26px rgba(255, 170, 80, 0.55);
+    clip-path: inset(0 100% 0 0);   /* 一开始全部遮住，写字时从左往右露出来 */
+  }
+  #merry.write { animation: write 2.6s ease-in-out forwards; }
+  @keyframes write { to { clip-path: inset(0 0 0 0); } }
+  #pen {   /* 写字时跟着走的小光点 */
+    position: absolute; top: 58%; left: 0; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
+    background: radial-gradient(circle, #fff 0%, rgba(255, 225, 160, 0.85) 30%, rgba(255, 200, 120, 0) 70%);
+    opacity: 0;
+  }
+  #pen.write { animation: pen 2.6s ease-in-out forwards; }
+  @keyframes pen { 0% { left: 2%; opacity: 1; } 90% { opacity: 1; } 100% { left: 94%; opacity: 0; } }
+  #toLine {
+    margin: 0.2em 0 0.4em 0.3em;
+    font-family: "Great Vibes", "Ma Shan Zheng", "KaiTi", "STKaiti", cursive;
+    font-size: clamp(26px, 3.2vw, 50px); color: #dfe8ff; word-spacing: 0.3em;
+    text-shadow: 0 0 3px #000, 0 0 12px rgba(120, 160, 255, 0.8);
+  }
+  #wishes div {
+    margin-left: 2.2em;
+    font-family: "Ma Shan Zheng", "KaiTi", "STKaiti", serif;
+    font-size: clamp(18px, 2vw, 30px); line-height: 1.7; color: #eef3ff;
+    text-shadow: 0 0 3px #000, 0 0 12px rgba(120, 160, 255, 0.7);
+  }
+  .fade { opacity: 0; transform: translateY(10px); transition: opacity 1.5s ease, transform 1.5s ease; }
+  .fade.show { opacity: 1; transform: none; }
+
+  /* 竖屏（手机）：贺卡放到树的下面 */
+  @media (max-aspect-ratio: 1/1) {
+    #card { left: 6%; right: 6%; top: auto; bottom: 5%; text-align: center; }
+    #toLine { margin-left: 0; }
+    #wishes div { margin-left: 0; }
+  }
+
+  /* 四周压暗一点，像电影画面 */
+  #vignette { position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 80% 75% at 50% 45%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 12, 0.6) 100%); }
+
+  /* 右上角的按钮 */
+  #tools { position: fixed; right: 14px; top: 14px; z-index: 2; display: none; gap: 8px; }
+  #tools button {
+    padding: 7px 14px; font-size: 13px; border-radius: 999px; cursor: pointer; color: #dfe7ff;
+    border: 1px solid rgba(150, 170, 255, 0.45); background: rgba(20, 30, 70, 0.55);
+  }
+  #toast {
+    position: fixed; left: 50%; top: 60px; transform: translateX(-50%); z-index: 3;
+    padding: 8px 16px; border-radius: 8px; font-size: 14px; color: #fff; background: rgba(0, 0, 0, 0.6);
+    opacity: 0; transition: opacity 0.4s; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="start">
+  <div class="box">
+    <h1>Merry Christmas</h1>
+    <input id="nameInput" maxlength="12" placeholder="输入名字 Enter your name" autocomplete="off">
+    <button id="goBtn">开始 ✨</button>
+  </div>
+</div>
+<div id="vignette"></div>
+<div id="card">
+  <div id="merryWrap"><div id="merry">Merry Christmas</div><div id="pen"></div></div>
+  <div id="toLine" class="fade"></div>
+  <div id="wishes"></div>
+</div>
+<div id="tools">
+  <button id="replayBtn">再看一次</button>
+  <button id="copyBtn">复制链接</button>
+</div>
+<div id="toast"></div>
+
+<!-- 旧版 iOS 微信不支持 importmap，用这个补上 -->
+<script async src="lib/es-module-shims.js"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three/three.module.js",
+    "three/addons/": "./lib/three/addons/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// ================= 想改的话改这里 =================
+const WISHES = [                      // “To 名字：”下面的祝福，一句一行
+  '愿你天天开心，没有烦恼，',
+  '身体健康，学业进步。',
+  '新的一年平安喜乐，万事顺意！',
+];
+const DEFAULT_NAME = '亲爱的朋友';    // 没填名字的时候用这个
+
+// 故事的时间线（秒，从点“开始”算起）
+const T = {
+  plane: 1.6,       // 纸飞机开始往下飞
+  land: 5.2,        // 纸飞机坠落，变成礼物
+  santa: 5.8,       // 圣诞老人骑着鹿飞过来
+  santaLand: 8.6,   // 落在礼物旁边
+  hopOff: 9.1,      // 圣诞老人从鹿背上跳下来，跑去拆礼物
+  open: 10.9,       // 礼物盖子飞走
+  tree: 11.3,       // 圣诞树从礼物里炸出来
+  hopBack: 12.3,    // 圣诞老人跳回鹿背
+  leave: 13.6,      // 骑着鹿飞走
+  write: 14.2,      // 手写 Merry Christmas
+  to: 16.9,         // To 名字
+  wish: 17.7,       // 祝福一句一句出来
+};
+
+const TREE_H = 8;     // 树高
+const TREE_R = 3.2;   // 树底的半径
+
+// ================= 小工具 =================
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const rgb = hex => new THREE.Color(hex).toArray();   // 颜色转换成 three.js 用的数值
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const params = new URLSearchParams(location.search);
+
+// ================= 渲染器 / 场景 / 相机 / 发光 =================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#01030c');
+
+// stage：故事发生的地方（礼物、圣诞树、圣诞老人都在里面）。横屏时放在左边，右边留给贺卡
+const stage = new THREE.Group();
+scene.add(stage);
+// mirror：上下颠倒的一组，放进去的东西就是地面上的倒影
+const mirror = new THREE.Group();
+mirror.scale.y = -1;
+stage.add(mirror);
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200);
+let camDist = 18, camY = 4.4, portrait = false, zoomIn = 0.5, pathSX = 1;
+function fitCamera() {
+  camera.aspect = innerWidth / innerHeight;
+  portrait = camera.aspect < 1;
+  const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  camDist = Math.max(13.6 / (2 * tanH), 9.6 / (2 * tanH * camera.aspect));
+  const visH = 2 * tanH * camDist, visW = visH * camera.aspect;
+  camY = portrait ? visH * 0.12 : 4.4;            // 竖屏时地面往上移，下面留位置写贺卡
+  stage.position.set(portrait ? 0 : -visW * 0.2, 0, 0);
+  // 讲故事时镜头拉近多少：要同时看得到圣诞老人和礼物，屏幕越窄拉得越少
+  zoomIn = Math.min(0.5, Math.max(0.1, 1 - (portrait ? 7 : 8.7) / visW));
+  pathSX = Math.min(1, visW * (1 - zoomIn) / 11.4);   // 屏幕窄的话，纸飞机左右飘的幅度也缩小
+  camera.updateProjectionMatrix();
+}
+fitCamera();
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.4, 0.3));
+composer.addPass(new OutputPass());
+
+const uPx = { value: 1 };    // 粒子大小换算成像素用
+function updatePx() {
+  uPx.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+}
+updatePx();
+
+// 灯光（礼物盒、纸飞机用）：暖色主光 + 后面的蓝色轮廓光 + 柔和的环境反光
+scene.add(new THREE.AmbientLight(0x8fa6ff, 0.35));
+const keyLight = new THREE.DirectionalLight(0xfff0dc, 1.6);
+keyLight.position.set(5, 8, 10);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x6f8cff, 1.2);
+rimLight.position.set(-6, 5, -8);
+scene.add(rimLight);
+const envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+// ================= 所有粒子共用的写法 =================
+const uClock = { value: 0 };   // 一直在走的时间（闪烁、雪花用）
+
+const DOT_FRAG = `
+  varying vec3 vColor; varying float vA;
+  void main() {
+    float r = length(gl_PointCoord - 0.5) * 2.0;
+    float a = smoothstep(1.0, 0.0, r);
+    gl_FragColor = vec4(vColor, a * a * vA);
+  }`;
+
+// 有些光点会闪成十字小星星（vGlint = 1）
+const GLINT_FRAG = `
+  varying vec3 vColor; varying float vA; varying float vGlint;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float dotA = smoothstep(1.0, 0.0, length(c) * 2.0);
+    dotA *= dotA;
+    float rays = max(0.0, 1.0 - abs(c.x) * 16.0) * smoothstep(0.5, 0.0, abs(c.y))
+               + max(0.0, 1.0 - abs(c.y) * 16.0) * smoothstep(0.5, 0.0, abs(c.x));
+    gl_FragColor = vec4(vColor, mix(dotA, max(dotA * dotA, rays * 0.9), vGlint) * vA);
+  }`;
+
+function makePoints(geo, vertexShader, uniforms = {}, fragmentShader = DOT_FRAG) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uClock, uPx, uMirror: { value: 0 }, ...uniforms },
+    vertexShader, fragmentShader,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  return pts;
+}
+// 倒影：同一批光点再画一次（uMirror = 1 时着色器会让它越往下越淡）
+function mirrorPoints(src) {
+  const m = src.material;
+  const pts = new THREE.Points(src.geometry, new THREE.ShaderMaterial({
+    uniforms: { ...m.uniforms, uMirror: { value: 1 } },
+    vertexShader: m.vertexShader, fragmentShader: m.fragmentShader,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  }));
+  pts.frustumCulled = false;
+  pts.renderOrder = -2;
+  return pts;
+}
+// 倒影变淡的写法（k 越大越快变淡）
+const MIRROR_FADE = (k, a = '0.6') => `
+  if (uMirror > 0.5) { float wy = (modelMatrix * vec4(p, 1.0)).y; vA *= wy < 0.0 ? ${a} * exp(wy * ${k}) : 0.0; }`;
+
+function geometry(attrs) {
+  const geo = new THREE.BufferGeometry();
+  for (const [name, [arr, size]] of Object.entries(attrs)) {
+    geo.setAttribute(name, new THREE.Float32BufferAttribute(arr, size));
+  }
+  return geo;
+}
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function sprite(tex, sx, sy, opacity = 1, additive = true) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, opacity, depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+  }));
+  s.scale.set(sx, sy, 1);
+  return s;
+}
+
+// ================= 1. 星空：渐变的夜空 + 星星 + 飘雪 =================
+const FLOOR_FAR = new THREE.Color('#050b21');   // 远处地面的颜色（和天空地平线下面接上）
+const sky = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), new THREE.ShaderMaterial({
+  uniforms: {
+    uTop: { value: new THREE.Color('#010309') }, uHor: { value: new THREE.Color('#050c24') },
+    uGlow: { value: new THREE.Color('#13235a') }, uBelow: { value: FLOOR_FAR },
+  },
+  vertexShader: `varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform vec3 uTop, uHor, uGlow, uBelow; varying vec3 vD;
+    void main() {
+      vec3 d = normalize(vD);
+      vec3 c = mix(uHor, uTop, smoothstep(0.0, 0.5, d.y));
+      c += uGlow * exp(-abs(d.y) * 30.0) * 0.2;                 // 地平线上的一圈微光
+      c = mix(c, uBelow, smoothstep(0.0, -0.025, d.y));          // 地平线以下：远处的地面
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+  side: THREE.BackSide, depthWrite: false,
+}));
+sky.renderOrder = -10;
+scene.add(sky);
+{
+  const pos = [], size = [], rnd = [], gl = [];
+  for (let i = 0; i < 2600; i++) {
+    pos.push(rand(-110, 110), rand(4, 75), rand(-95, -40));
+    const big = Math.random() < 0.03;   // 少数亮星会闪出十字光
+    size.push(big ? rand(0.9, 1.5) : rand(0.12, 0.34));
+    rnd.push(Math.random());
+    gl.push(big ? 1 : 0);
+  }
+  scene.add(makePoints(geometry({ position: [pos, 3], aSize: [size, 1], aRand: [rnd, 1], aGlint: [gl, 1] }), `
+    attribute float aSize; attribute float aRand; attribute float aGlint;
+    uniform float uClock, uPx;
+    varying vec3 vColor; varying float vA; varying float vGlint;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float tw = 0.5 + 0.5 * sin(uClock * (0.5 + aRand * 2.0) + aRand * 30.0);
+      vColor = aRand > 0.85 ? vec3(1.0, 0.88, 0.7) : aRand > 0.6 ? vec3(0.72, 0.8, 1.0) : vec3(0.9, 0.93, 1.0);
+      vGlint = aGlint;
+      vA = mix(0.18 + 0.5 * tw, 0.4 + 0.6 * tw, aGlint);
+      gl_PointSize = uPx * aSize / -mv.z;
+    }`, {}, GLINT_FRAG));
+}
+{
+  const pos = [], size = [], rnd = [];
+  for (let i = 0; i < 1600; i++) {
+    pos.push(rand(-20, 20), rand(-6, 18), rand(-12, 10));
+    size.push(rand(0.04, 0.11));
+    rnd.push(Math.random());
+  }
+  scene.add(makePoints(geometry({ position: [pos, 3], aSize: [size, 1], aRand: [rnd, 1] }), `
+    attribute float aSize; attribute float aRand;
+    uniform float uClock, uPx;
+    varying vec3 vColor; varying float vA;
+    void main() {
+      vec3 p = position;
+      p.y = mod(p.y - uClock * (0.35 + aRand * 0.6) + 6.0, 24.0) - 6.0;   // 往下飘，到底再从上面出来
+      p.x += sin(uClock * 0.5 + aRand * 20.0) * 0.5;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      vColor = vec3(0.85, 0.9, 1.0);
+      vA = 0.4 + 0.25 * sin(uClock * 2.0 + aRand * 40.0);
+      gl_PointSize = uPx * aSize / -mv.z;
+    }`));
+}
+
+// ================= 2. 点了开始：穿越星空的光线 =================
+const WARP_N = 450;
+const warpPos = new Float32Array(WARP_N * 6);
+const warpCol = new Float32Array(WARP_N * 6);
+const warpStar = [];
+for (let i = 0; i < WARP_N; i++) {
+  const a = Math.random() * Math.PI * 2, r = rand(1.5, 16);
+  warpStar.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: rand(-90, 10), speed: rand(50, 90) });
+  warpCol.set([0.8, 0.88, 1.0, 0.05, 0.08, 0.25], i * 6);   // 头亮尾暗
+}
+const warpGeo = new THREE.BufferGeometry();
+warpGeo.setAttribute('position', new THREE.BufferAttribute(warpPos, 3));
+warpGeo.setAttribute('color', new THREE.BufferAttribute(warpCol, 3));
+const warpMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+const warp = new THREE.LineSegments(warpGeo, warpMat);
+warp.frustumCulled = false;
+scene.add(warp);
+
+function updateWarp(t, dt) {
+  const k = 1 - smooth((t - 0.5) / 0.9);   // 0.5 秒后开始减速，1.4 秒停下
+  warpMat.opacity = k;
+  warp.visible = k > 0.001;
+  if (!warp.visible) return;
+  for (let i = 0; i < WARP_N; i++) {
+    const s = warpStar[i];
+    s.z += s.speed * k * dt;
+    if (s.z > camDist - 1) s.z -= 95;
+    const len = 0.3 + 9 * k;
+    warpPos.set([s.x, camY + s.y, s.z, s.x, camY + s.y, s.z - len], i * 6);
+  }
+  warpGeo.attributes.position.needsUpdate = true;
+}
+
+// ================= 3. CPU 粒子：拖尾、火花、流星、烟花共用 =================
+function cpuPoints(n, parent) {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const size = new Float32Array(n), alpha = new Float32Array(n);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+  const pts = makePoints(geo, `
+    attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+    uniform float uPx, uMirror;
+    varying vec3 vColor; varying float vA;
+    void main() {
+      vec3 p = position;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      vColor = aColor; vA = aAlpha;${MIRROR_FADE('0.1', '0.7')}
+      gl_PointSize = uPx * aSize / -mv.z;
+    }`);
+  parent.add(pts);
+  return { pts, pos, col, size, alpha,
+    flush() { for (const k of ['position', 'aColor', 'aSize', 'aAlpha']) geo.attributes[k].needsUpdate = true; } };
+}
+
+const N_FX = 9000;
+const fx = cpuPoints(N_FX, stage);
+mirror.add(mirrorPoints(fx.pts));   // 火花、烟花在地上的倒影
+const fxVel = new Float32Array(N_FX * 3);
+const fxLife = new Float32Array(N_FX);
+const fxMax = new Float32Array(N_FX);
+const fxGrav = new Float32Array(N_FX);
+let fxCursor = 0;
+
+function spark(p, v, life, color, size, gravity = 0) {
+  const i = fxCursor;
+  fxCursor = (fxCursor + 1) % N_FX;
+  fx.pos.set([p.x, p.y, p.z], i * 3);
+  fxVel.set([v.x, v.y, v.z], i * 3);
+  fx.col.set(color, i * 3);
+  fx.size[i] = size;
+  fxLife[i] = fxMax[i] = life;
+  fxGrav[i] = gravity;
+}
+function updateFx(dt) {
+  for (let i = 0; i < N_FX; i++) {
+    if (fxLife[i] <= 0) { fx.alpha[i] = 0; continue; }
+    fxLife[i] -= dt;
+    fxVel[i * 3] *= 0.98;
+    fxVel[i * 3 + 1] = fxVel[i * 3 + 1] * 0.98 - fxGrav[i] * dt;
+    fxVel[i * 3 + 2] *= 0.98;
+    fx.pos[i * 3] += fxVel[i * 3] * dt;
+    fx.pos[i * 3 + 1] += fxVel[i * 3 + 1] * dt;
+    fx.pos[i * 3 + 2] += fxVel[i * 3 + 2] * dt;
+    fx.alpha[i] = (fxLife[i] / fxMax[i]) * (0.6 + 0.4 * Math.random());   // 慢慢变暗 + 闪
+  }
+  fx.flush();
+}
+const randDir = (a, b) => new THREE.Vector3().randomDirection().multiplyScalar(rand(a, b));
+const GOLD_DUST = [[1, 0.84, 0.5], [1, 0.93, 0.75], [1, 1, 0.95], [0.85, 0.9, 1]];   // 星尘的几种颜色
+
+// 流星：一颗亮点斜着划过天空
+const meteors = [];
+function shootingStar() {
+  const p = V(rand(-6, 12), rand(9, 12), -14);
+  meteors.push({ p, v: V(-rand(14, 18), -rand(5, 7), 0), t: 0.7 });
+}
+function updateMeteors(dt) {
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const m = meteors[i];
+    m.p.addScaledVector(m.v, dt);
+    m.t -= dt;
+    for (let k = 0; k < 4; k++) spark(m.p.clone().addScaledVector(m.v, -k * 0.006), V(0, 0, 0), 0.35, [0.85, 0.9, 1], 0.18 - k * 0.02);
+    if (m.t <= 0) meteors.splice(i, 1);
+  }
+}
+
+// ================= 4. 纸飞机 =================
+const plane = (() => {
+  // 机头朝 +z：两片机翼 + 下面一片龙骨
+  const v = [0, 0, 1.0, -0.8, 0.12, -0.8, 0.8, 0.12, -0.8, 0, 0, -0.8, 0, -0.3, -0.75];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  geo.setIndex([0, 1, 3, 0, 3, 2, 0, 3, 4]);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: 0xfbf6ec, emissive: 0x8a7350, emissiveIntensity: 0.45, roughness: 0.7, side: THREE.DoubleSide, flatShading: true
+  }));
+  mesh.scale.setScalar(1.0);
+  mesh.visible = false;
+  stage.add(mesh);
+  return mesh;
+})();
+// 飞行路线：从右上角远处一路摇摇晃晃往下，最后一头栽到地上
+const planePath = new THREE.CatmullRomCurve3([
+  V(11, 10, -6), V(5, 7.8, -2.5), V(-1.5, 6.2, 0.5), V(2.5, 4.2, 1.8), V(-1.2, 2.2, 1.2), V(0, 0.4, 0),
+]);
+const planeGlow = sprite(canvasTex(64, 64, (g, w) => {
+  const grd = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+  grd.addColorStop(0, 'rgba(255,250,235,0.9)');
+  grd.addColorStop(1, 'rgba(255,190,110,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, w, w);
+}), 1.15, 1.15, 0.4);
+planeGlow.visible = false;
+stage.add(planeGlow);
+
+function updatePlane(t) {
+  const s = (t - T.plane) / (T.land - T.plane);
+  plane.visible = planeGlow.visible = s > 0 && s < 1;
+  if (!plane.visible) return;
+  const u = Math.pow(s, 1.25);   // 开始慢慢飘，最后越掉越快
+  const at = (k) => { const q = planePath.getPointAt(k); q.x *= pathSX; return q; };
+  const p = at(u);
+  plane.position.copy(p);
+  plane.lookAt(at(Math.min(1, u + 0.01)).add(stage.position));
+  plane.rotateZ(Math.sin(t * 4.5) * 0.45);   // 左右摇晃
+  planeGlow.position.copy(p);
+  for (let i = 0; i < 3; i++) spark(p.clone().add(randDir(0, 0.12)), randDir(0, 0.25), rand(1.2, 1.9), pick(GOLD_DUST), rand(0.05, 0.13), 0.3);   // 金色的星尘拖尾
+}
+
+// ================= 5. 礼物盒：圆角盒子 + 金色星星包装纸 + 缎面丝带蝴蝶结 =================
+const GIFT_S = 1.0;
+// 包装纸：深红色，印着金色小星星；星星的地方像金箔一样会反光
+function starShape(g, x, y, r) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r;
+    g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  g.closePath();
+  g.fill();
+}
+const PAPER_STARS = [];
+for (let gy = 0; gy < 5; gy++) for (let gx = 0; gx < 5; gx++) {
+  PAPER_STARS.push([(gx + (gy % 2) * 0.5 + 0.25) / 5, (gy + 0.5) / 5, (gx + gy) % 3 ? 0.028 : 0.04]);
+}
+const paperColor = canvasTex(512, 512, (g, n) => {
+  const grd = g.createLinearGradient(0, 0, n, n);
+  grd.addColorStop(0, '#9a1428'); grd.addColorStop(1, '#7a0c1e');
+  g.fillStyle = grd; g.fillRect(0, 0, n, n);
+  g.fillStyle = 'rgba(255,255,255,0.03)';   // 很淡的斜纹，像有质感的纸
+  for (let i = -n; i < n; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + n, n); g.lineTo(i + n + 6, n); g.lineTo(i + 6, 0); g.fill(); }
+  g.fillStyle = '#ecc97e';
+  for (const [x, y, r] of PAPER_STARS) starShape(g, x * n, y * n, r * n);
+});
+const paperRM = canvasTex(512, 512, (g, n) => {   // 绿色 = 粗糙度，蓝色 = 金属感（只有星星是金属）
+  g.fillStyle = 'rgb(0,115,0)'; g.fillRect(0, 0, n, n);
+  g.fillStyle = 'rgb(0,55,255)';
+  for (const [x, y, r] of PAPER_STARS) starShape(g, x * n, y * n, r * n);
+});
+paperRM.colorSpace = THREE.NoColorSpace;
+const paperMat = new THREE.MeshPhysicalMaterial({
+  map: paperColor, roughnessMap: paperRM, metalnessMap: paperRM, roughness: 1, metalness: 1,
+  clearcoat: 0.5, clearcoatRoughness: 0.3, envMap, envMapIntensity: 0.7,
+});
+const ribbonMat = new THREE.MeshPhysicalMaterial({   // 香槟金的缎带
+  color: '#f0cf86', metalness: 0.85, roughness: 0.3, sheen: 0.6, sheenColor: new THREE.Color('#fff2cf'),
+  clearcoat: 0.3, clearcoatRoughness: 0.25, envMap, envMapIntensity: 1.0, side: THREE.DoubleSide,
+});
+const seamMat = new THREE.MeshBasicMaterial({ color: '#ffe3a6', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+
+// 沿着一条曲线做一条扁扁的缎带（蝴蝶结的圈和尾巴）
+function ribbonStrip(pts, width, widthDir) {
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const n = 40, pos = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, p = curve.getPoint(t), d = curve.getTangent(t);
+    const side = widthDir.clone().addScaledVector(d, -widthDir.dot(d)).normalize().multiplyScalar(width / 2);
+    pos.push(p.x - side.x, p.y - side.y, p.z - side.z, p.x + side.x, p.y + side.y, p.z + side.z);
+    if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+function makeBow(s) {
+  const bow = new THREE.Group();
+  bow.position.y = s * 0.1;   // 放在盖子顶上
+  const loop = ribbonStrip([[0.02, 0.03], [0.1, 0.12], [0.22, 0.22], [0.35, 0.22], [0.41, 0.13], [0.35, 0.05], [0.18, 0.025], [0.03, 0.03]]
+    .map(([x, y]) => V(x * s, y * s, 0)), s * 0.13, V(0, 0, 1));
+  const tail = ribbonStrip([[0.02, 0.01, 0.03], [0.12, 0.008, 0.18], [0.22, 0.008, 0.36], [0.28, -0.03, 0.53], [0.3, -0.14, 0.56]]
+    .map(([x, y, z]) => V(x * s, y * s, z * s)), s * 0.12, V(0.84, 0, -0.54));
+  for (const side of [1, -1]) {
+    const l = new THREE.Mesh(loop, ribbonMat);   // 两个圈
+    l.scale.x = side;
+    l.rotation.y = side * 0.45;
+    bow.add(l);
+    const t = new THREE.Mesh(tail, ribbonMat);   // 两条垂下来的尾巴
+    t.scale.x = side;
+    bow.add(t);
+  }
+  const knot = new THREE.Mesh(new RoundedBoxGeometry(s * 0.15, s * 0.11, s * 0.17, 2, s * 0.035), ribbonMat);
+  knot.position.y = s * 0.05;
+  bow.add(knot);
+  return bow;
+}
+function buildGift() {
+  const s = GIFT_S, group = new THREE.Group();
+  const body = new THREE.Mesh(new RoundedBoxGeometry(s, s * 0.8, s, 4, s * 0.03), paperMat);
+  body.position.y = s * 0.4;
+  const bandA = new THREE.Mesh(new THREE.BoxGeometry(s * 1.006, s * 0.802, s * 0.16), ribbonMat);
+  bandA.position.y = s * 0.4;
+  const bandB = bandA.clone();
+  bandB.rotation.y = Math.PI / 2;
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(s * 1.1, s * 0.022, s * 1.1), seamMat);   // 盖子下面透出来的光
+  seam.position.y = s * 0.75;
+  group.add(body, bandA, bandB, seam);
+  const lid = new THREE.Group();   // 盖子单独一组，拆礼物时飞出去
+  lid.position.y = s * 0.86;
+  const top = new THREE.Mesh(new RoundedBoxGeometry(s * 1.08, s * 0.2, s * 1.08, 4, s * 0.035), paperMat);
+  const lbA = new THREE.Mesh(new THREE.BoxGeometry(s * 1.088, s * 0.206, s * 0.16), ribbonMat);
+  const lbB = lbA.clone();
+  lbB.rotation.y = Math.PI / 2;
+  lid.add(top, lbA, lbB, makeBow(s));
+  group.add(lid);
+  group.scale.setScalar(0.001);
+  return { group, lid };
+}
+const gift = buildGift();
+stage.add(gift.group);
+const giftM = buildGift();   // 倒影里的礼物
+giftM.group.traverse(o => (o.renderOrder = -2));
+mirror.add(giftM.group);
+const giftLight = new THREE.PointLight(0xffd9a0, 0, 12, 1.5);
+giftLight.position.set(0, 1.6, 1.2);
+stage.add(giftLight);
+
+// 礼物打开时往上冲的光柱
+const beam = sprite(canvasTex(64, 256, (g, w, h) => {
+  const grd = g.createLinearGradient(0, h, 0, 0);
+  grd.addColorStop(0, 'rgba(255,240,200,1)');
+  grd.addColorStop(1, 'rgba(255,220,150,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-in';   // 两边变透明
+  const side = g.createLinearGradient(0, 0, w, 0);
+  side.addColorStop(0, 'rgba(0,0,0,0)');
+  side.addColorStop(0.5, 'rgba(0,0,0,1)');
+  side.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = side;
+  g.fillRect(0, 0, w, h);
+}), 1.4, 0.001, 0);
+beam.center.set(0.5, 0);
+beam.position.set(0, GIFT_S * 1.0, 0);
+stage.add(beam);
+
+let poofDone = false, openDone = false;
+function updateGift(t) {
+  // 纸飞机落地：一圈火花，礼物弹出来
+  if (t >= T.land && !poofDone) {
+    poofDone = true;
+    for (let i = 0; i < 160; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(1.5, 4);
+      spark(V(0, 0.2, 0), V(Math.cos(a) * sp, rand(0.5, 3), Math.sin(a) * sp), rand(0.6, 1.2), pick([[1, 0.9, 0.7], [0.8, 0.88, 1]]), rand(0.08, 0.15), 3);
+    }
+  }
+  const pop = smooth((t - T.land) / 0.45);
+  gift.group.scale.setScalar(Math.max(0.001, pop + Math.sin(pop * Math.PI) * 0.3));
+  giftLight.intensity = 5 * pop;
+
+  // 快要打开时：盖子抖动，缝里透出光
+  const shake = smooth((t - (T.open - 0.75)) / 0.5) * (t < T.open ? 1 : 0);   // 圣诞老人的手碰到盖子后开始抖
+  seamMat.opacity = shake * (0.7 + 0.3 * Math.sin(t * 30));
+  giftLight.intensity += shake * 6;
+  if (t < T.open) {
+    gift.lid.position.set(0, GIFT_S * (0.86 + 0.03 * shake + Math.abs(Math.sin(t * 22)) * 0.025 * shake), 0);
+    gift.lid.rotation.set(Math.sin(t * 31) * 0.03 * shake, 0, Math.sin(t * 38) * 0.05 * shake);
+    if (shake > 0.3 && Math.random() < shake * 0.6) {
+      const a = Math.random() * Math.PI * 2;
+      spark(V(Math.cos(a) * 0.55, GIFT_S * 0.76, Math.sin(a) * 0.55), V(Math.cos(a) * 0.6, rand(0.3, 1.2), Math.sin(a) * 0.6), rand(0.5, 0.9), pick(GOLD_DUST), rand(0.04, 0.08));
+    }
+  }
+  uPool.value = 0.12 * pop + shake * 0.15;
+
+  // 拆礼物：盖子飞出去，光柱冲上天
+  const o = t - T.open;
+  if (o >= 0 && !openDone) {
+    openDone = true;
+    for (let i = 0; i < 220; i++) {
+      spark(V(rand(-0.3, 0.3), GIFT_S, rand(-0.3, 0.3)), V(rand(-2.5, 2.5), rand(3, 8), rand(-2.5, 2.5)), rand(0.8, 1.6), pick([[1, 0.85, 0.5], [1, 1, 1], [0.8, 0.88, 1]]), rand(0.08, 0.16), 5);
+    }
+  }
+  if (o >= 0) {
+    gift.lid.position.set(o * 1.2, GIFT_S * 0.85 + o * 4.5 - o * o * 3, o * 0.6);
+    gift.lid.rotation.set(o * 2.5, 0, -o * 4);
+    gift.lid.scale.setScalar(Math.max(0.001, 1 - smooth((o - 0.6) / 0.6)));
+  }
+  const b = smooth(o / 0.4) * (1 - smooth((o - 0.8) / 0.8));
+  beam.material.opacity = b;
+  beam.scale.y = Math.max(0.001, 9 * smooth(o / 0.5));
+  if (o >= 0) uPool.value += 0.25 * b;
+  // 倒影跟着动
+  giftM.group.scale.copy(gift.group.scale);
+  giftM.lid.position.copy(gift.lid.position);
+  giftM.lid.rotation.copy(gift.lid.rotation);
+  giftM.lid.scale.copy(gift.lid.scale);
+}
+
+// ================= 6. 骑着鹿的圣诞老人：金色光点组成的剪影 =================
+// 做法：先在看不见的画布上把每个部位画出来，再往形状里撒光点（边缘密、里面疏）。
+// 腿、头、尾巴分开记，动画时绕着关节转，所以鹿会跑、会点头、会摇尾巴。
+const FIG_W = 512, FIG_H = 384, FIG_SC = 2;   // 画布大小（放大 2 倍取点更细）
+const FIG_U = 3.6 / FIG_W;                    // 画布上 1 像素 = 世界里多长
+const SANTA_RED = true;                       // 圣诞老人的衣服用红色；改成 false 就全身金色
+
+// 画布坐标 → 鹿自己的坐标（中心在画布中间，y 朝上）
+const figXY = (x, y) => [(x - FIG_W / 2) * FIG_U, -(y - FIG_H / 2) * FIG_U];
+
+// 关节（画布坐标）
+const RIG = {
+  head: [372, 112],
+  legs: [   // 前近、前远、后近、后远：上面的关节，膝盖
+    [[320, 226], [322, 288]],
+    [[300, 228], [298, 288]],
+    [[170, 214], [155, 286]],
+    [[188, 216], [175, 288]],
+  ],
+  tail: [136, 166],
+};
+
+// 沿着几个点画一条由粗变细的线（鹿角、腿、尾巴用）
+function taper(g, pts, w0, w1) {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, 0)));
+  const n = 40, L = [], R = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const p = curve.getPoint(t), d = curve.getTangent(t);
+    const w = (w0 + (w1 - w0) * t) / 2;
+    L.push([p.x - d.y * w, p.y + d.x * w]);
+    R.push([p.x + d.y * w, p.y - d.x * w]);
+  }
+  g.beginPath();
+  g.moveTo(L[0][0], L[0][1]);
+  for (const q of L) g.lineTo(q[0], q[1]);
+  for (const q of R.reverse()) g.lineTo(q[0], q[1]);
+  g.closePath();
+  g.fill();
+  const [x0, y0] = pts[0], [x1, y1] = pts[pts.length - 1];
+  g.beginPath(); g.arc(x0, y0, w0 / 2, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(x1, y1, w1 / 2, 0, Math.PI * 2); g.fill();
+}
+const svg = (g, d) => g.fill(new Path2D(d));
+const circle = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+const ellipse = (g, x, y, rx, ry, rot = 0) => { g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); };
+
+// 每个部位：bone 骨头（0 不动，1 头，2-5 四条腿，6 尾巴，7 圣诞老人，8 缰绳），seg 1 = 膝盖以下
+// col 颜色，fill 里面的光点密度，edge 边缘光点密度，a 亮度，cut 被哪些部位挡住
+const GOLD = '#f3c873', GOLD_DIM = '#c99645', CREAM = '#fff1d8', WHITE = '#ffffff';
+const RED = SANTA_RED ? '#ff5a5f' : '#f6cf86';
+const FIG_PARTS = [
+  // ---------- 后面的（远的）腿和鹿角 ----------
+  { name: 'legFF1', bone: 3, seg: 0, col: GOLD_DIM, a: 0.55, cut: ['body'], draw: g => taper(g, [[301, 214], [300, 252], [298, 288]], 16, 10) },
+  { name: 'legFF2', bone: 3, seg: 1, col: GOLD_DIM, a: 0.55, draw: g => { taper(g, [[298, 286], [297, 308], [296, 328]], 8.5, 7); ellipse(g, 297, 333, 6.5, 5); } },
+  { name: 'legHF1', bone: 5, seg: 0, col: GOLD_DIM, a: 0.55, cut: ['body'], draw: g => taper(g, [[192, 200], [186, 248], [175, 288]], 26, 10) },
+  { name: 'legHF2', bone: 5, seg: 1, col: GOLD_DIM, a: 0.55, draw: g => { taper(g, [[175, 286], [179, 308], [182, 328]], 8, 7); ellipse(g, 183, 333, 6.5, 5); } },
+  { name: 'antlerFar', bone: 1, seg: 0, col: '#f7dca4', a: 0.7, cut: ['head', 'antlerNear'], draw: g => {
+    taper(g, [[384, 80], [390, 56], [402, 36], [418, 22], [438, 16]], 6.5, 2.6);
+    taper(g, [[388, 66], [404, 60], [414, 48]], 4, 2);
+    taper(g, [[398, 42], [414, 36], [422, 22]], 3.6, 1.8);
+    taper(g, [[416, 24], [420, 8]], 3, 1.5);
+  } },
+  // ---------- 鹿的身体 ----------
+  { name: 'tail', bone: 6, seg: 0, col: CREAM, a: 0.9, draw: g => taper(g, [[140, 166], [128, 156], [120, 144]], 10, 3) },
+  { name: 'body', bone: 0, seg: 0, col: GOLD, a: 0.8, cut: ['coat', 'trim', 'sack', 'sLeg', 'boot', 'arm', 'tail'], draw: g => svg(g,
+    'M 302 150 C 280 152 262 160 240 160 C 214 160 190 152 166 155 C 148 157 134 166 129 184 ' +
+    'C 125 200 130 214 142 224 C 156 230 172 226 186 222 C 214 224 244 232 274 236 ' +
+    'C 296 239 318 237 332 226 C 344 214 344 194 336 178 C 326 162 314 152 302 150 Z') },
+  { name: 'neck', bone: 0, seg: 0, col: GOLD, a: 0.8, cut: ['body', 'collar', 'ruff', 'arm', 'reins'], draw: g => svg(g,
+    'M 298 156 C 312 132 330 106 352 88 L 370 80 C 382 92 388 104 386 114 ' +
+    'C 378 136 364 160 346 196 C 330 180 316 168 298 156 Z') },
+  { name: 'ruff', bone: 0, seg: 0, col: CREAM, a: 0.75, cut: ['collar'], draw: g => svg(g,
+    'M 386 114 C 388 136 380 160 366 186 L 360 196 L 357 184 L 350 194 L 348 181 L 341 189 L 341 176 ' +
+    'C 352 158 366 136 376 114 Z') },
+  { name: 'collar', bone: 0, seg: 0, col: '#ffd77a', a: 1, glint: 0.035, draw: g => {
+    svg(g, 'M 316 150 C 332 162 350 166 366 160 L 362 171 C 347 177 330 174 312 162 Z');
+    circle(g, 330, 175, 4.2); circle(g, 344, 178, 4.6); circle(g, 358, 175, 4.2);
+  } },
+  { name: 'head', bone: 1, seg: 0, col: GOLD, a: 0.85, cut: ['antlerNear'], hole: g => ellipse(g, 386, 90, 3.6, 2.8, 0.3), draw: g => {
+    svg(g, 'M 358 86 C 362 74 374 70 386 74 C 400 80 414 88 428 98 C 438 104 442 110 438 115 ' +
+      'C 434 120 424 120 412 118 C 400 117 390 116 382 112 C 370 106 360 98 358 86 Z');
+    svg(g, 'M 368 80 C 358 70 348 64 334 62 C 340 72 350 82 364 88 Z');   // 耳朵
+  } },
+  { name: 'antlerNear', bone: 1, seg: 0, col: '#ffe9bb', a: 0.95, draw: g => {
+    taper(g, [[372, 78], [362, 54], [356, 32], [362, 14], [380, 4]], 8, 3);
+    taper(g, [[370, 70], [386, 62], [398, 50]], 4.8, 2.2);
+    taper(g, [[360, 48], [376, 40], [386, 28]], 4.2, 2);
+    taper(g, [[357, 32], [342, 22], [334, 8]], 3.8, 1.8);
+    taper(g, [[364, 14], [370, 0]], 3, 1.6);
+  } },
+  // ---------- 前面的（近的）腿 ----------
+  { name: 'legFN1', bone: 2, seg: 0, col: GOLD, a: 0.85, cut: ['body'], draw: g => taper(g, [[320, 212], [321, 252], [322, 288]], 18, 11) },
+  { name: 'legFN2', bone: 2, seg: 1, col: GOLD, a: 0.85, draw: g => { taper(g, [[322, 286], [323, 308], [324, 328]], 9.5, 8); ellipse(g, 325, 333, 7, 5.5); } },
+  { name: 'legHN1', bone: 4, seg: 0, col: GOLD, a: 0.85, cut: ['body'], draw: g => taper(g, [[174, 196], [166, 246], [155, 286]], 30, 11) },
+  { name: 'legHN2', bone: 4, seg: 1, col: GOLD, a: 0.85, draw: g => { taper(g, [[155, 284], [159, 308], [163, 328]], 9, 8); ellipse(g, 164, 333, 7, 5.5); } },
+  // ---------- 礼物袋和缰绳 ----------
+  { name: 'sack', bone: 0, seg: 0, col: '#d9a253', a: 0.7, cut: ['coat', 'trim'], draw: g => {
+    svg(g, 'M 160 164 C 140 154 136 124 148 106 C 160 92 182 88 196 96 C 210 106 214 134 208 154 C 204 166 180 172 160 164 Z');
+    taper(g, [[176, 96], [186, 86], [198, 82]], 6, 3.5);
+  } },
+  { name: 'reins', bone: 8, seg: 0, col: '#ffd77a', a: 0.9, edge: 0, fill: 2.2, draw: g => {
+    g.lineWidth = 2.2; g.strokeStyle = '#fff';
+    g.beginPath(); g.moveTo(314, 132); g.quadraticCurveTo(368, 150, 426, 114); g.stroke();
+  } },
+  // ---------- 圣诞老人 ----------
+  { name: 'coat', bone: 7, seg: 0, col: RED, a: 0.85, cut: ['trim', 'arm', 'beard', 'face'], hole: g => g.fillRect(200, 132, 96, 9), draw: g => svg(g,
+    'M 208 166 C 200 148 198 122 208 102 C 216 90 234 86 250 86 C 268 86 284 98 290 118 ' +
+    'C 296 136 294 154 286 168 C 264 174 232 174 208 166 Z') },
+  { name: 'buckle', bone: 7, seg: 0, col: '#ffd77a', a: 1, glint: 0, draw: g => {
+    g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.strokeRect(246, 130, 14, 13);
+  } },
+  { name: 'trim', bone: 7, seg: 0, col: WHITE, a: 0.9, draw: g => svg(g,
+    'M 204 160 C 232 170 264 170 291 160 L 289 174 C 264 183 232 183 206 174 Z') },
+  { name: 'sLeg', bone: 7, seg: 0, col: RED, a: 0.8, cut: ['trim', 'boot'], draw: g => { taper(g, [[258, 164], [274, 176], [286, 188]], 22, 18); taper(g, [[286, 186], [284, 202], [282, 218]], 17, 15); } },
+  { name: 'boot', bone: 7, seg: 0, col: '#b98a5a', a: 0.55, draw: g => svg(g, 'M 270 214 L 294 214 C 302 216 307 224 303 233 L 270 233 Z') },
+  { name: 'arm', bone: 7, seg: 0, col: RED, a: 0.85, cut: ['cuff', 'beard'], draw: g => taper(g, [[256, 102], [280, 124], [300, 132]], 17, 14) },
+  { name: 'cuff', bone: 7, seg: 0, col: WHITE, a: 0.9, draw: g => ellipse(g, 302, 132, 6, 9) },
+  { name: 'mitten', bone: 7, seg: 0, col: '#f3c873', a: 0.8, cut: ['cuff'], draw: g => ellipse(g, 313, 132, 9, 8) },
+  { name: 'face', bone: 7, seg: 0, col: '#ffd3b4', a: 0.75, cut: ['beard', 'brim', 'nose'], hole: g => circle(g, 251, 73, 2.2), draw: g => circle(g, 242, 76, 15.5) },
+  { name: 'beard', bone: 7, seg: 0, col: WHITE, a: 0.9, cut: ['nose'], draw: g => {
+    svg(g, 'M 224 78 C 220 100 230 118 245 122 C 260 118 266 98 263 80 C 254 88 234 88 224 78 Z');
+    ellipse(g, 253, 86, 10, 4.6, 0.15);
+  } },
+  { name: 'nose', bone: 7, seg: 0, col: '#ffb7a0', a: 0.85, draw: g => circle(g, 259, 80, 4.4) },
+  { name: 'hat', bone: 7, seg: 0, col: RED, a: 0.85, cut: ['brim', 'pompom'], draw: g => {
+    svg(g, 'M 224 66 C 224 46 238 36 254 40 C 264 44 268 54 265 66 Z');
+    svg(g, 'M 234 46 C 218 36 201 40 192 56 L 200 61 C 208 51 219 49 232 54 Z');
+  } },
+  { name: 'brim', bone: 7, seg: 0, col: WHITE, a: 0.9, draw: g => { g.beginPath(); g.roundRect(219, 61, 50, 13, 6.5); g.fill(); } },
+  { name: 'pompom', bone: 7, seg: 0, col: WHITE, a: 0.95, glint: 0.05, draw: g => circle(g, 192, 62, 7.5) },
+];
+
+// softCut：被坐着的圣诞老人挡住的那块鹿身（他跳下去时才亮起来，骨头 9）
+function buildFigure(parts, softCut = null) {
+  const W = FIG_W * FIG_SC, H = FIG_H * FIG_SC;
+  const raster = draw => {   // 把一个部位画成黑白遮罩，顺便记下它占的范围
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.scale(FIG_SC, FIG_SC);
+    g.fillStyle = '#fff';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    draw(g);
+    const d = g.getImageData(0, 0, W, H).data;
+    const m = new Uint8Array(W * H);
+    let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    for (let i = 0; i < m.length; i++) {
+      if (d[i * 4 + 3] > 110) {
+        m[i] = 1;
+        const x = i % W, y = (i / W) | 0;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+    m.box = [Math.max(1, x0), Math.min(W - 2, x1), Math.max(1, y0), Math.min(H - 2, y1)];
+    return m;
+  };
+  const masks = {};
+  for (const p of parts) masks[p.name] = raster(p.draw);
+
+  const pos = [], col = [], size = [], alpha = [], rig = [], rnd = [], glint = [];
+  for (const p of parts) {
+    const own = masks[p.name];
+    const soft = softCut && p.bone === 0 ? (p.cut || []).filter(n => softCut.has(n)).map(n => masks[n]) : [];
+    const cuts = (p.cut || []).filter(n => !(softCut && p.bone === 0 && softCut.has(n))).map(n => masks[n]);
+    const hole = p.hole ? raster(p.hole) : null;
+    const solid = j => own[j] && !(hole && hole[j]);
+    const inside = [], edge = [];
+    const [x0, x1, y0, y1] = own.box;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = y * W + x;
+        if (!solid(i) || cuts.some(m => m[i])) continue;
+        inside.push(i);
+        if (!solid(i - 1) || !solid(i + 1) || !solid(i - W) || !solid(i + W)) edge.push(i);
+      }
+    }
+    if (!inside.length) continue;
+    const underSanta = i => soft.some(m => m[i]);
+    const c = new THREE.Color(p.col);
+    const add = (i, s, a, isEdge) => {
+      const x = (i % W + Math.random()) / FIG_SC, y = (Math.floor(i / W) + Math.random()) / FIG_SC;
+      const [fx, fy] = figXY(x, y);
+      pos.push(fx, fy, rand(-0.015, 0.015));
+      const k = isEdge ? 1 : rand(0.55, 0.85);   // 里面的光点暗一点
+      col.push(c.r * k, c.g * k, c.b * k);
+      const g = Math.random() < (p.glint ?? 0.008) ? 1 : 0;   // 少数光点会闪成小星星
+      size.push(g ? rand(0.16, 0.26) : s);
+      alpha.push(a * p.a);
+      rig.push(underSanta(i) ? 9 : p.bone, p.seg);
+      rnd.push(Math.random());
+      glint.push(g);
+    };
+    const fillN = Math.round(inside.length / (FIG_SC * FIG_SC) * (p.fill ?? 0.16));
+    for (let k = 0; k < fillN; k++) add(inside[Math.floor(Math.random() * inside.length)], rand(0.035, 0.06), 0.45, false);
+    if (edge.length) {
+      const edgeN = Math.round(edge.length / FIG_SC * (p.edge ?? 1.1));
+      for (let k = 0; k < edgeN; k++) add(edge[Math.floor(Math.random() * edge.length)], rand(0.03, 0.045), 1.0, true);
+    }
+  }
+  return geometry({
+    position: [pos, 3], aColor: [col, 3], aSize: [size, 1], aAlpha: [alpha, 1], aRig: [rig, 2], aRand: [rnd, 1], aGlint: [glint, 1],
+  });
+}
+
+const FIG_VERT = `
+  attribute vec3 aColor; attribute float aSize; attribute float aAlpha; attribute vec2 aRig; attribute float aRand; attribute float aGlint;
+  uniform float uClock, uPx, uScale, uFade, uMirror;
+  uniform vec2 uHeadPiv, uTailPiv, uHip[4], uKnee[4];
+  uniform float uHeadA, uTailA, uSantaDy, uSantaA, uReinsA, uA1[4], uA2[4];
+  varying vec3 vColor; varying float vA; varying float vGlint;
+  vec2 rot(vec2 p, vec2 c, float a) {
+    float s = sin(a), k = cos(a);
+    p -= c;
+    return c + vec2(k * p.x - s * p.y, s * p.x + k * p.y);
+  }
+  void main() {
+    vec3 p = position;
+    int b = int(aRig.x + 0.5);
+    if (b == 1) p.xy = rot(p.xy, uHeadPiv, uHeadA);
+    else if (b >= 2 && b <= 5) {
+      int i = b - 2;
+      if (aRig.y > 0.5) p.xy = rot(p.xy, uKnee[i], uA2[i]);
+      p.xy = rot(p.xy, uHip[i], uA1[i]);
+    }
+    else if (b == 6) p.xy = rot(p.xy, uTailPiv, uTailA);
+    else if (b == 7) p.y += uSantaDy;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float tw = 0.5 + 0.5 * sin(uClock * (1.5 + aRand * 4.0) + aRand * 60.0);
+    vColor = aColor;
+    vGlint = aGlint;
+    float boneA = b == 7 ? uSantaA : (b == 8 ? uReinsA : (b == 9 ? 1.0 - uSantaA : 1.0));   // 圣诞老人跳下来时：坐着的他和缰绳隐藏，被他挡住的鹿背亮起来
+    vA = aAlpha * uFade * boneA * mix(0.7 + 0.3 * tw, pow(tw, 3.0) * 1.4, aGlint);
+    if (uMirror > 0.5) { float wy = (modelMatrix * vec4(p, 1.0)).y; vA *= wy < 0.0 ? 0.55 * exp(wy * 0.9) : 0.0; }   // 倒影：离地面越远越淡
+    gl_PointSize = uPx * aSize * uScale * mix(1.0, 0.6 + 0.6 * tw, aGlint) / -mv.z;
+  }`;
+const FIG_FRAG = `
+  varying vec3 vColor; varying float vA; varying float vGlint;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float r = length(c) * 2.0;
+    float dotA = smoothstep(1.0, 0.0, r);
+    dotA *= dotA;
+    float rays = max(0.0, 1.0 - abs(c.x) * 16.0) * smoothstep(0.5, 0.0, abs(c.y))
+               + max(0.0, 1.0 - abs(c.y) * 16.0) * smoothstep(0.5, 0.0, abs(c.x));
+    float a = mix(dotA, max(dotA * dotA, rays * 0.9), vGlint);
+    gl_FragColor = vec4(vColor, a * vA);
+  }`;
+
+function rigUniforms(rig) {   // 每个光点人物自己的一套关节
+  return {
+    uScale: { value: 1 }, uFade: { value: 1 }, uSantaA: { value: 1 }, uReinsA: { value: 1 },
+    uHeadPiv: { value: new THREE.Vector2(...figXY(...rig.head)) }, uHeadA: { value: 0 },
+    uTailPiv: { value: new THREE.Vector2(...figXY(...(rig.tail || rig.head))) }, uTailA: { value: 0 },
+    uHip: { value: rig.legs.map(l => new THREE.Vector2(...figXY(...l[0]))) },
+    uKnee: { value: rig.legs.map(l => new THREE.Vector2(...figXY(...l[1]))) },
+    uA1: { value: [0, 0, 0, 0] }, uA2: { value: [0, 0, 0, 0] }, uSantaDy: { value: 0 },
+  };
+}
+const figUniforms = rigUniforms(RIG);
+function figMaterial(mirror, U = figUniforms) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uClock, uPx, ...U, uMirror: { value: mirror ? 1 : 0 } },
+    vertexShader: FIG_VERT, fragmentShader: FIG_FRAG,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+
+// 姿势：fly 0 = 站着，1 = 飞；phase 是跑步的节奏
+function setPose(phase, fly, look = 0) {
+  const S = a => Math.sin(phase + a);
+  const A1 = figUniforms.uA1.value, A2 = figUniforms.uA2.value;
+  // 前腿：往前伸、膝盖往后收（像在空中跑）
+  A1[0] = fly * (0.85 + 0.42 * S(0));
+  A2[0] = fly * (-1.45 - 0.5 * S(0.9));
+  A1[1] = fly * (0.85 + 0.42 * S(-0.7));
+  A2[1] = fly * (-1.45 - 0.5 * S(0.2));
+  // 后腿：往后蹬直
+  A1[2] = fly * (-0.62 + 0.36 * S(Math.PI));
+  A2[2] = fly * (-0.32 + 0.3 * S(Math.PI + 0.9));
+  A1[3] = fly * (-0.62 + 0.36 * S(Math.PI - 0.7));
+  A2[3] = fly * (-0.32 + 0.3 * S(Math.PI + 0.2));
+  figUniforms.uHeadA.value = fly * 0.045 * S(0.5) + (1 - fly) * (look + 0.02 * Math.sin(uClock.value * 1.3));
+  figUniforms.uTailA.value = 0.18 * Math.sin(uClock.value * (fly ? 9 : 3)) - fly * 0.25;
+  figUniforms.uSantaDy.value = fly * 0.014 * Math.sin(phase * 2 + 0.6);
+}
+
+// ---------- 站着的圣诞老人（跳下鹿去拆礼物用）：同一套光点画法，画布坐标和鹿一样，脚踩在 y≈338 ----------
+// 骨头：1 头，2 近的手，3 远的手，4 近的腿，5 远的腿（seg 1 = 手肘/膝盖以下）
+const ST_RIG = {
+  head: [264, 208],
+  legs: [
+    [[282, 222], [290, 248]],   // 近的手：肩膀、手肘
+    [[238, 222], [232, 248]],   // 远的手
+    [[270, 288], [272, 312]],   // 近的腿：屁股、膝盖
+    [[246, 288], [246, 312]],   // 远的腿
+  ],
+};
+const ST_PARTS = [
+  { name: 'armF1', bone: 3, seg: 0, col: RED, a: 0.55, cut: ['coat'], draw: g => taper(g, [[238, 218], [234, 234], [232, 248]], 15, 13) },
+  { name: 'armF2', bone: 3, seg: 1, col: RED, a: 0.55, cut: ['cuffF'], draw: g => taper(g, [[232, 246], [231, 256], [231, 264]], 13, 12) },
+  { name: 'cuffF', bone: 3, seg: 1, col: WHITE, a: 0.6, draw: g => ellipse(g, 231, 266, 8, 5) },
+  { name: 'mitF', bone: 3, seg: 1, col: '#f3c873', a: 0.55, cut: ['cuffF'], draw: g => circle(g, 231, 275, 7) },
+  { name: 'legF1', bone: 5, seg: 0, col: RED, a: 0.6, cut: ['coat', 'trim'], draw: g => taper(g, [[246, 282], [246, 298], [246, 312]], 16, 14) },
+  { name: 'legF2', bone: 5, seg: 1, col: RED, a: 0.6, cut: ['bootF'], draw: g => taper(g, [[246, 310], [246, 316], [246, 322]], 14, 13) },
+  { name: 'bootF', bone: 5, seg: 1, col: '#b98a5a', a: 0.5, draw: g => svg(g, 'M 236 318 L 256 318 C 263 320 266 328 264 338 L 236 338 Z') },
+  { name: 'coat', bone: 0, seg: 0, col: RED, a: 0.85, cut: ['trim', 'beard', 'armN1', 'armN2', 'cuffN', 'mitN'], hole: g => g.fillRect(220, 250, 84, 9), draw: g => svg(g,
+    'M 228 290 C 220 268 218 240 228 220 C 236 210 250 206 262 206 C 278 206 292 214 298 232 ' +
+    'C 304 250 302 272 294 290 C 274 296 248 296 228 290 Z') },
+  { name: 'buckle', bone: 0, seg: 0, col: '#ffd77a', a: 1, glint: 0, draw: g => { g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.strokeRect(268, 248, 13, 12); } },
+  { name: 'trim', bone: 0, seg: 0, col: WHITE, a: 0.9, draw: g => svg(g, 'M 224 284 C 248 292 276 292 298 284 L 296 297 C 274 304 248 304 226 297 Z') },
+  { name: 'legN1', bone: 4, seg: 0, col: RED, a: 0.85, cut: ['trim'], draw: g => taper(g, [[270, 284], [271, 298], [272, 312]], 17, 15) },
+  { name: 'legN2', bone: 4, seg: 1, col: RED, a: 0.85, cut: ['bootN'], draw: g => taper(g, [[272, 310], [272, 316], [272, 322]], 15, 14) },
+  { name: 'bootN', bone: 4, seg: 1, col: '#c99a68', a: 0.6, draw: g => svg(g, 'M 262 318 L 284 318 C 292 320 296 328 293 338 L 262 338 Z') },
+  { name: 'face', bone: 1, seg: 0, col: '#ffd3b4', a: 0.75, cut: ['beard', 'brim', 'nose'], hole: g => circle(g, 277, 185, 2.2), draw: g => circle(g, 268, 189, 15.5) },
+  { name: 'beard', bone: 1, seg: 0, col: WHITE, a: 0.9, cut: ['nose'], draw: g => {
+    svg(g, 'M 251 191 C 247 211 256 228 270 232 C 285 228 291 211 289 193 C 280 201 260 201 251 191 Z');
+    ellipse(g, 279, 199, 10, 4.6, 0.15);
+  } },
+  { name: 'nose', bone: 1, seg: 0, col: '#ffb7a0', a: 0.85, draw: g => circle(g, 285, 193, 4.4) },
+  { name: 'hat', bone: 1, seg: 0, col: RED, a: 0.85, cut: ['brim', 'pompom'], draw: g => {
+    svg(g, 'M 251 179 C 251 159 265 149 281 153 C 291 157 295 167 292 179 Z');
+    svg(g, 'M 261 159 C 245 149 228 153 219 169 L 227 174 C 235 164 246 162 259 167 Z');
+  } },
+  { name: 'brim', bone: 1, seg: 0, col: WHITE, a: 0.9, draw: g => { g.beginPath(); g.roundRect(246, 174, 50, 13, 6.5); g.fill(); } },
+  { name: 'pompom', bone: 1, seg: 0, col: WHITE, a: 0.95, glint: 0.05, draw: g => circle(g, 219, 175, 7.5) },
+  { name: 'armN1', bone: 2, seg: 0, col: RED, a: 0.85, cut: ['beard'], draw: g => taper(g, [[282, 218], [287, 234], [290, 248]], 16, 14) },
+  { name: 'armN2', bone: 2, seg: 1, col: RED, a: 0.85, cut: ['cuffN'], draw: g => taper(g, [[290, 246], [292, 256], [293, 264]], 14, 13) },
+  { name: 'cuffN', bone: 2, seg: 1, col: WHITE, a: 0.9, draw: g => ellipse(g, 293, 266, 8, 5) },
+  { name: 'mitN', bone: 2, seg: 1, col: '#f3c873', a: 0.85, cut: ['cuffN'], draw: g => circle(g, 294, 275, 7.5) },
+];
+const stUniforms = rigUniforms(ST_RIG);
+// 站着的圣诞老人的姿势：arms 两只手（举高的角度、手肘），legs 两条腿
+function setStandPose(p) {
+  const A1 = stUniforms.uA1.value, A2 = stUniforms.uA2.value;
+  A1[0] = p.armN; A2[0] = p.elbN;
+  A1[1] = p.armF; A2[1] = p.elbF;
+  A1[2] = p.legN; A2[2] = p.kneeN;
+  A1[3] = p.legF; A2[3] = p.kneeF;
+  stUniforms.uHeadA.value = p.head || 0;
+}
+const ST_POSE = {   // 几个基本姿势，中间用插值过渡
+  stand: { armN: 0.08, elbN: 0.1, armF: -0.06, elbF: 0.1, legN: 0, kneeN: 0, legF: 0, kneeF: 0, head: 0 },
+  jump:  { armN: 2.3, elbN: -0.3, armF: 1.9, elbF: -0.2, legN: 0.75, kneeN: -1.3, legF: 0.35, kneeF: -0.9, head: 0.08 },
+  reach: { armN: 1.75, elbN: 0.35, armF: 1.6, elbF: 0.35, legN: 0.12, kneeN: -0.15, legF: -0.1, kneeF: 0, head: -0.1 },
+  cheer: { armN: 2.35, elbN: 0.3, armF: 3.55, elbF: -0.25, legN: 0.05, kneeN: 0, legF: -0.05, kneeF: 0, head: 0.18 },
+};
+const mixPose = (a, b, w) => Object.fromEntries(Object.keys(a).map(k => [k, a[k] + (b[k] - a[k]) * w]));
+
+const SANTA_SEAT = new Set(['coat', 'trim', 'sLeg', 'boot', 'arm', 'reins']);   // 坐着的圣诞老人挡住鹿的那几块
+const figGeo = buildFigure(FIG_PARTS, SANTA_SEAT);
+const santa = new THREE.Points(figGeo, figMaterial(false));
+santa.frustumCulled = false;
+santa.visible = false;
+stage.add(santa);
+const santaM = new THREE.Points(figGeo, figMaterial(true));   // 倒影
+santaM.frustumCulled = false;
+santaM.visible = false;
+santaM.renderOrder = -2;
+mirror.add(santaM);
+const stGeo = buildFigure(ST_PARTS);   // 跳下来的那个圣诞老人
+const stSanta = new THREE.Points(stGeo, figMaterial(false, stUniforms));
+stSanta.frustumCulled = false;
+stSanta.visible = false;
+stage.add(stSanta);
+const stSantaM = new THREE.Points(stGeo, figMaterial(true, stUniforms));   // 他的倒影
+stSantaM.frustumCulled = false;
+stSantaM.visible = false;
+stSantaM.renderOrder = -2;
+mirror.add(stSantaM);
+let gallop = 0, flyW = 0, landed = false;
+const onceDone = new Set();
+const once = (key, fn) => { if (!onceDone.has(key)) { onceDone.add(key); fn(); } };
+function puff(p, n, spread) {   // 一小团金色星尘
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = rand(0.3, 1.2) * spread;
+    spark(p.clone().add(V(rand(-0.2, 0.2), rand(-0.1, 0.2), 0)), V(Math.cos(a) * sp, rand(0.2, 1.0), Math.sin(a) * sp * 0.4), rand(0.5, 1.0), pick(GOLD_DUST), rand(0.035, 0.08), 1.5);
+  }
+}
+
+function santaSpot() {   // 落地的位置：礼物左边
+  const k = portrait ? 0.72 : 1;
+  return { k, p: V(portrait ? -2.2 : -3.3, 1.08 * k, 1.2) };
+}
+// 圣诞老人跳下鹿 → 掀开礼物盖子 → 吓一跳、举手欢呼 → 跳回鹿背
+function updateStandingSanta(t, deer, k) {
+  const seat = deer.clone().add(V(-0.098 * k, 0.851 * k, 0.05));   // 和坐在鹿背上的他对齐
+  const atGift = V(-0.56 - 0.53 * k, 1.03 * k + 0.02, 0.62);      // 礼物左前方，手刚好碰到盖子
+  const back = atGift.clone().add(V(-0.35 * k, 0, 0));
+  const H1 = T.hopOff + 0.75, B1 = T.hopBack + 0.85;
+  const on = t >= T.hopOff && t < B1;
+  // 坐着的他和缰绳：跳下去时消失，跳回来时出现
+  figUniforms.uSantaA.value = 1 - smooth((t - T.hopOff) / 0.12) + smooth((t - (B1 - 0.12)) / 0.12);
+  figUniforms.uReinsA.value = 1 - smooth((t - T.hopOff) / 0.3) + smooth((t - (B1 - 0.2)) / 0.3);
+  stSanta.visible = stSantaM.visible = on;
+  if (t >= T.hopOff) once('hopOff', () => puff(seat, 40, 1));
+  if (t >= H1) once('hopLand', () => puff(atGift.clone().setY(0.05), 30, 1.2));
+  if (t >= B1) once('hopBackLand', () => puff(seat, 50, 1));
+  if (!on) return;
+  let pos, pose, flip = 1, sx = 1, sy = 1, lean = 0, fade = 1;
+  if (t < H1) {   // 从鹿背上跳下来（抛物线）
+    const u = (t - T.hopOff) / (H1 - T.hopOff);
+    pos = seat.clone().lerp(atGift, u);
+    pos.y += 4 * u * (1 - u) * 0.9;
+    pose = mixPose(ST_POSE.jump, ST_POSE.stand, smooth((u - 0.75) / 0.25));
+    fade = smooth(u / 0.15);
+  } else if (t < T.open) {   // 站在礼物旁边，伸手掀盖子
+    pos = atGift.clone();
+    const sq = (t - H1) / 0.22;   // 落地时压扁一下
+    if (sq < 1) { sy = 1 - 0.12 * Math.sin(sq * Math.PI); sx = 1 + 0.06 * Math.sin(sq * Math.PI); }
+    const r = smooth((t - (T.open - 0.95)) / 0.3);
+    pose = mixPose(ST_POSE.stand, ST_POSE.reach, r);
+    if (r > 0.9) { pose.armN += Math.sin(t * 34) * 0.06; pose.armF += Math.sin(t * 31) * 0.06; }   // 跟着盖子一起抖
+  } else if (t < T.hopBack) {   // 盖子飞走：吓得往后跳一小步，然后举手欢呼
+    const u = clamp01((t - T.open) / 0.35);
+    pos = atGift.clone().lerp(back, smooth(u));
+    pos.y += Math.sin(u * Math.PI) * 0.22;
+    lean = 0.14 * Math.sin(Math.min(1, u * 1.5) * Math.PI / 2) * (1 - smooth((t - T.open - 0.6) / 0.4));
+    pose = mixPose(ST_POSE.reach, ST_POSE.cheer, smooth((t - T.open - 0.15) / 0.3));
+    const joy = (t - (T.open + 0.8)) / 0.3;   // 开心地跳一下
+    if (joy > 0 && joy < 1) pos.y += Math.sin(joy * Math.PI) * 0.18;
+  } else {   // 转身跳回鹿背
+    const u = (t - T.hopBack) / (B1 - T.hopBack);
+    pos = back.clone().lerp(seat, u);
+    pos.y += 4 * u * (1 - u) * 1.1;
+    pose = mixPose(ST_POSE.cheer, ST_POSE.jump, smooth(u / 0.3));
+    flip = -1;
+    fade = 1 - smooth((u - 0.86) / 0.14);
+  }
+  setStandPose(pose);
+  stUniforms.uScale.value = k;
+  stUniforms.uFade.value = fade;
+  pos.y += (sy - 1) * 1.03 * k;   // 压扁时脚还踩在地上
+  for (const o of [stSanta, stSantaM]) {
+    o.position.copy(pos);
+    o.scale.set(flip * sx * k, sy * k, k);
+    o.rotation.z = lean;
+  }
+}
+
+function updateSanta(t, dt) {
+  const { k, p: land } = santaSpot();
+  santa.scale.setScalar(k);
+  figUniforms.uScale.value = k;
+  figUniforms.uFade.value = 1;
+  santa.visible = santaM.visible = t >= T.santa;
+  if (!santa.visible) return;
+  let pos, flying, tilt = 0;
+  if (t < T.santaLand) {   // 飞过来
+    const path = portrait   // 竖屏从左上角飞下来，横屏从左边远处飞过来
+      ? new THREE.CatmullRomCurve3([V(-7.5, 11, -3), V(-4.8, 7.2, -1), V(-3.5, 3.8, 0.6), land.clone().add(V(-0.5, 0.6, 0)), land])
+      : new THREE.CatmullRomCurve3([V(-15, 6.0, -3), V(-9, 5.4, -1), V(-5.6, 3.4, 0.6), land.clone().add(V(-0.6, 0.6, 0)), land]);
+    const s = clamp01((t - T.santa) / (T.santaLand - T.santa));
+    pos = path.getPointAt(1 - Math.pow(1 - s, 1.6));
+    tilt = -0.18 * (1 - s);
+    flying = s < 0.97;
+  } else if (t < T.leave) {   // 鹿站在礼物旁边，等圣诞老人拆完礼物回来
+    pos = land.clone();
+    pos.y += Math.sin(uClock.value * 2) * 0.02;
+    flying = false;
+  } else {   // 飞走：越过圣诞树，往右上方的天空越飞越远
+    const s = clamp01((t - T.leave) / 2.8);
+    const path = new THREE.CatmullRomCurve3([land, land.clone().add(V(1.6, 2.6, -0.2)), V(3, 8.8, -5), V(10, 14, -20)]);
+    pos = path.getPointAt(smooth(s) * 0.7 + s * 0.3);
+    tilt = 0.25 * Math.sin(Math.min(1, s * 2) * Math.PI / 2);
+    flying = true;
+    figUniforms.uFade.value = 1 - smooth((s - 0.75) / 0.25);
+    if (s >= 1) santa.visible = santaM.visible = false;
+  }
+  // 腿：飞的时候跑，落地后慢慢站好
+  flyW += ((flying ? 1 : 0) - flyW) * Math.min(1, dt * 5);
+  gallop += dt * Math.PI * 2 * 1.6 * (0.3 + 0.7 * flyW);
+  setPose(gallop, flyW, -0.07);
+  santa.position.copy(pos);
+  santa.rotation.z = tilt;
+  santaM.position.copy(pos);
+  santaM.rotation.z = tilt;
+  santaM.scale.setScalar(k);
+  // 金色星尘：从鹿的身后和蹄子下面撒出来
+  if (flying && santa.visible) {
+    const c = Math.cos(tilt), sn = Math.sin(tilt);
+    const at = (ax, ay) => { const [x, y] = figXY(ax, ay); return V(pos.x + (c * x - sn * y) * k, pos.y + (sn * x + c * y) * k, pos.z); };
+    for (let i = 0; i < 3; i++) {
+      const from = Math.random() < 0.5 ? at(rand(130, 200), rand(150, 220)) : at(rand(150, 330), rand(300, 335));
+      spark(from, V(rand(-0.9, -0.3), rand(-0.3, 0.2), rand(-0.2, 0.2)), rand(1.2, 2.2), pick(GOLD_DUST), rand(0.04, 0.11), 0.25);
+    }
+  }
+  updateStandingSanta(t, pos, k);
+  // 落地那一下，蹄子下面溅起一圈金光
+  if (!landed && t >= T.santaLand) {
+    landed = true;
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(0.6, 1.8);
+      spark(V(land.x + rand(-1, 1) * k, 0.05, land.z + rand(-0.3, 0.3)), V(Math.cos(a) * sp, rand(0.3, 1.4), Math.sin(a) * sp * 0.4), rand(0.6, 1.1), pick(GOLD_DUST), rand(0.04, 0.09), 2.5);
+    }
+  }
+}
+
+// ================= 7. 从礼物里炸出来的粒子圣诞树 =================
+const tree = new THREE.Group();
+stage.add(tree);
+const uForm = { value: 0 };     // 0 = 还在礼物里，1 = 长成树
+const uBright = { value: 1 };
+const TREE_COLORS = [rgb('#e3e9f5'), rgb('#b4c3e0'), rgb('#7d8fb8'), rgb('#f4e7cf')];   // 银白、冷银、灰蓝（暗部）、香槟白
+function treeColor() {
+  const r = Math.random();
+  return r < 0.4 ? TREE_COLORS[0] : r < 0.7 ? TREE_COLORS[1] : r < 0.9 ? TREE_COLORS[2] : TREE_COLORS[3];
+}
+const BULB_COLORS = [rgb('#ffc24a'), rgb('#ffc24a'), rgb('#ff3b55'), rgb('#2fe3c0')];
+{
+  const pos = [], jit = [], col = [], size = [], rnd = [], glint = [];   // 新：glint 数组
+  const add = (p, c, s, g = 0) => {                                       // 新：第四个参数 g，默认 0
+    pos.push(...p); jit.push(rand(-1, 1), rand(-1, 1), rand(-1, 1)); col.push(...c);
+    size.push(s); rnd.push(Math.random()); glint.push(g);                 // 新：glint.push(g)
+  };
+  // 树身：越往下越宽，一层一层像树枝，大部分粒子贴着表面
+  for (let i = 0; i < 14000; i++) {
+    const y = TREE_H * (1 - Math.sqrt(Math.random()));
+    const tier = 0.86 + 0.14 * (1 - ((y * 0.9) % 1));
+    const edge = Math.pow(Math.random(), 0.3);
+    const r = TREE_R * (1 - y / TREE_H) * tier * edge * rand(0.97, 1.05);
+    const a = Math.random() * Math.PI * 2;
+    const roll = Math.random();
+    let c, s, g = 0;                                                                     // 新：多一个 g
+    if (roll < 0.008) { c = pick(BULB_COLORS); s = rand(0.3, 0.42); }                   // 彩灯
+    else if (roll < 0.011) { c = rgb('#ffffff'); s = rand(0.4, 0.6); g = 1; }           // 新：十字星，大约 40 颗
+    else if (roll < 0.04) { c = rgb('#ffffff'); s = rand(0.12, 0.2); }                  // 白色闪点
+    else { c = treeColor().map(v => v * (0.25 + 0.75 * edge)); s = rand(0.05, 0.1); }  // 树身：里面暗、外面亮
+    add([Math.cos(a) * r, y, Math.sin(a) * r], c, s, g);                                // 新：把 g 传进去
+  }
+  // 两条光带绕着树往上
+  for (let s = 0; s < 2; s++) {
+    for (let i = 0; i < 1100; i++) {
+      const t = i / 1100;
+      const y = 0.3 + t * (TREE_H - 0.7);
+      const a = t * Math.PI * 2 * 3.5 + s * Math.PI;
+      const r = TREE_R * (1 - y / TREE_H) * 1.05 + 0.06;
+      add([Math.cos(a) * r + rand(-0.04, 0.04), y + rand(-0.04, 0.04), Math.sin(a) * r + rand(-0.04, 0.04)], rgb('#cfe0ff'), rand(0.06, 0.1));
+    }
+  }
+  tree.add(makePoints(geometry({
+    position: [pos, 3], aJit: [jit, 3], aColor: [col, 3], aSize: [size, 1], aRand: [rnd, 1], aGlint: [glint, 1]
+  }), `
+    attribute vec3 aJit; attribute vec3 aColor; attribute float aSize; attribute float aRand; attribute float aGlint;
+    uniform float uClock, uPx, uForm, uBright, uMirror;
+    varying vec3 vColor; varying float vA; varying float vGlint;
+    void main() {
+      // 每个粒子出发时间不同；路线：礼物盒口 → 往上往外炸开 → 落到树上的位置
+      float f = clamp(uForm * 1.7 - aRand * 0.7, 0.0, 1.0);
+      float e = 1.0 - pow(1.0 - f, 3.0);
+      vec3 start = vec3(aJit.x * 0.3, 0.95, aJit.z * 0.3);
+      vec3 ctrl = vec3(position.x * 2.4 + aJit.x * 2.0, position.y + 3.5 + aRand * 3.0, position.z * 2.4 + aJit.z * 2.0);
+      vec3 p = mix(mix(start, ctrl, e), mix(ctrl, position, e), e);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float tw = 0.6 + 0.4 * sin(uClock * (1.2 + aRand * 3.5) + aRand * 50.0);
+      vColor = aColor;
+      vGlint = aGlint;
+      vA = mix(tw, pow(tw, 4.0) * 1.3, aGlint) * uBright * smoothstep(0.0, 0.04, f) * 0.8;${MIRROR_FADE('0.3', '0.55')}
+      gl_PointSize = uPx * aSize / -mv.z;
+    }`, { uForm, uBright }, GLINT_FRAG));
+}
+const treeM = new THREE.Group();   // 树的倒影
+mirror.add(treeM);
+treeM.add(mirrorPoints(tree.children[0]));
+
+// 树顶的星星（十字光芒）
+const glowTex = canvasTex(128, 128, (g, s) => {
+  const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.12, 'rgba(230,240,255,0.95)');
+  grd.addColorStop(0.35, 'rgba(130,170,255,0.35)');
+  grd.addColorStop(1, 'rgba(60,90,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, s, s);
+});
+const flareTex = canvasTex(512, 512, (g, s) => {
+  g.translate(s / 2, s / 2);
+  const ray = (len, wid, alpha) => {
+    const grd = g.createLinearGradient(0, 0, len, 0);
+    grd.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    grd.addColorStop(0.4, `rgba(200,220,255,${alpha * 0.45})`);
+    grd.addColorStop(1, 'rgba(150,180,255,0)');
+    g.fillStyle = grd;
+    g.beginPath(); g.moveTo(0, -wid); g.lineTo(len, 0); g.lineTo(0, wid); g.closePath(); g.fill();
+  };
+  for (let i = 0; i < 4; i++) { ray(s * 0.5, s * 0.014, 1); g.rotate(Math.PI / 2); }      // 四道长光
+  g.rotate(Math.PI / 4);
+  for (let i = 0; i < 4; i++) { ray(s * 0.24, s * 0.009, 0.7); g.rotate(Math.PI / 2); }   // 四道短光
+});
+const star = new THREE.Group();
+star.position.set(0, TREE_H + 0.25, 0);
+const starFlare = sprite(flareTex, 5.6, 5.6);
+star.add(sprite(glowTex, 7, 7, 0.3), sprite(glowTex, 2.2, 2.2), starFlare);
+star.scale.setScalar(0.001);
+stage.add(star);
+const starM = star.clone();   // 星星的倒影
+starM.traverse(o => (o.renderOrder = -2));
+mirror.add(starM);
+
+// 绕着树转的光环（有一颗亮点在跑）
+const uRingA = { value: 0 };
+const rings = [
+  { r: 4.1, y: 1.3, tilt: 0.1, speed: 0.45 },
+  { r: 2.9, y: 3.7, tilt: -0.14, speed: -0.6 },
+].map(d => {
+  const n = Math.round(d.r * 380);
+  const pos = [], ang = [], size = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    pos.push(Math.cos(a) * d.r + rand(-0.03, 0.03), rand(-0.03, 0.03), Math.sin(a) * d.r + rand(-0.03, 0.03));
+    ang.push(a);
+    size.push(rand(0.05, 0.09));
+  }
+  const uHead = { value: Math.random() * 6 };
+  const ring = makePoints(geometry({ position: [pos, 3], aAng: [ang, 1], aSize: [size, 1] }), `
+    attribute float aAng; attribute float aSize;
+    uniform float uPx, uHead, uDir, uRingA, uMirror;
+    varying vec3 vColor; varying float vA;
+    void main() {
+      vec3 p = position;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float d = mod(uDir * (uHead - aAng), 6.2831853);   // 离亮点多远
+      float tail = exp(-d * 2.0);
+      vColor = mix(vec3(0.45, 0.6, 1.0), vec3(1.0), tail);
+      vA = uRingA * (0.25 + 1.3 * tail);${MIRROR_FADE('0.3', '0.55')}
+      gl_PointSize = uPx * aSize * (1.0 + 1.6 * tail) / -mv.z;
+    }`, { uHead, uDir: { value: Math.sign(d.speed) }, uRingA });
+  ring.position.y = d.y;
+  ring.rotation.set(d.tilt, 0, d.tilt * 0.6);
+  stage.add(ring);
+  const ringM = mirrorPoints(ring);   // 光环的倒影
+  ringM.position.copy(ring.position);
+  ringM.rotation.copy(ring.rotation);
+  mirror.add(ringM);
+  return { ring, uHead, speed: d.speed };
+});
+
+// 地面：深色、会反光的雪地（倒影从下面透上来），中间有一圈柔光
+const uGroundA = { value: 0 };
+const uPool = { value: 0 };
+const uShow = { value: 0 };   // 开场穿越星空时先不显示地面
+const uPoolCol = { value: new THREE.Color('#ffc978') };
+const floor = new THREE.Mesh(new THREE.CircleGeometry(75, 72).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  uniforms: { uPool, uPoolCol, uShow, uNear: { value: new THREE.Color('#081130') }, uFar: { value: FLOOR_FAR } },
+  vertexShader: `varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform float uPool, uShow; uniform vec3 uPoolCol, uNear, uFar; varying vec3 vP;
+    void main() {
+      float d = length(vP.xz);
+      vec3 c = mix(uNear, uFar, smoothstep(2.0, 28.0, d));
+      c += uPoolCol * uPool * exp(-d * d / 18.0);
+      float a = mix(0.8, 1.0, smoothstep(5.0, 18.0, d)) * (1.0 - smoothstep(55.0, 75.0, d));
+      gl_FragColor = vec4(c, a * uShow);
+    }`,
+  transparent: true, depthWrite: true,
+}));
+floor.renderOrder = -1;
+floor.visible = false;
+stage.add(floor);
+// 雪地上一闪一闪的小雪粒
+{
+  const pos = [], size = [], rnd = [];
+  for (let i = 0; i < 3800; i++) {
+    const r = 0.8 + 14 * Math.sqrt(Math.random());   // 均匀地撒在雪地上
+    const a = Math.random() * Math.PI * 2;
+    pos.push(Math.cos(a) * r, 0.012, Math.sin(a) * r);
+    size.push(rand(0.03, 0.07));
+    rnd.push(Math.random());
+  }
+  stage.add(makePoints(geometry({ position: [pos, 3], aSize: [size, 1], aRand: [rnd, 1] }), `
+    attribute float aSize; attribute float aRand;
+    uniform float uClock, uPx, uGroundA;
+    varying vec3 vColor; varying float vA;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float fade = 1.0 - smoothstep(4.0, 15.0, length(position.xz));
+      float tw = pow(0.5 + 0.5 * sin(uClock * (0.8 + aRand * 3.0) + aRand * 80.0), 12.0);   // 偶尔闪一下
+      vColor = mix(vec3(0.55, 0.68, 1.0), vec3(1.0, 0.96, 0.88), aRand);
+      vA = uGroundA * fade * (0.1 + 1.2 * tw);
+      gl_PointSize = uPx * aSize * (1.0 + 1.2 * tw) / -mv.z;
+    }`, { uGroundA }));
+}
+
+function updateTree(t, dt) {
+  const s = t - T.tree;
+  uForm.value = clamp01(s / 2.4);
+  const flash = Math.exp(-Math.pow(s - 2.0, 2) * 3);   // 树长好的那一下闪一下
+  uBright.value = 1 + 0.5 * flash;
+  const sp = smooth((s - 1.6) / 0.6) + 0.6 * flash;
+  star.scale.setScalar(Math.max(0.001, sp * (1 + 0.06 * Math.sin(uClock.value * 3))));
+  starFlare.material.rotation = Math.sin(uClock.value * 0.4) * 0.06;
+  uRingA.value = smooth((s - 1.8) / 1.5);
+  uShow.value = smooth((t - 0.8) / 0.8);
+  floor.visible = uShow.value > 0.01;
+  uGroundA.value = uShow.value * (0.35 + 0.65 * smooth((s - 0.5) / 2));
+  tree.rotation.y += dt * 0.15;
+  treeM.rotation.y = tree.rotation.y;
+  starM.scale.copy(star.scale);
+  // 树长出来以后，地上的光圈从暖金色变成冷蓝色
+  const grown = smooth((s - 0.6) / 2.0);
+  if (s > 0) {
+    uPoolCol.value.set('#ffc978').lerp(new THREE.Color('#5f7dff'), grown);
+    uPool.value = Math.max(uPool.value, 0.3 * grown);
+  }
+  for (const r of rings) r.uHead.value += dt * r.speed;
+}
+
+// ================= 8. 烟花（最后在左上方的天空放） =================
+const rockets = [];
+const FW_COLORS = ['#8fb8ff', '#c3a8ff', '#ffffff', '#ffb8e0', '#ffd98a'].map(rgb);
+function launch() {
+  rockets.push({ p: V(rand(-6, 3), -1, rand(-10, -6)), v: V(rand(-0.5, 0.5), rand(11, 13), 0), t: rand(0.9, 1.15), c: pick(FW_COLORS) });
+}
+function updateRockets(dt) {
+  for (let r = rockets.length - 1; r >= 0; r--) {
+    const k = rockets[r];
+    k.p.addScaledVector(k.v, dt);
+    k.v.y -= 6 * dt;
+    k.t -= dt;
+    spark(k.p, V(rand(-0.2, 0.2), rand(-1, 0), 0), 0.5, [0.9, 0.9, 1], 0.12);
+    if (k.t > 0) continue;
+    const heart = Math.random() < 0.35;   // 有时炸成心形
+    for (let i = 0; i < 300; i++) {
+      let v;
+      if (heart) {
+        const a = Math.random() * Math.PI * 2;
+        v = V(16 * Math.pow(Math.sin(a), 3), 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a), rand(-1, 1))
+          .multiplyScalar(0.3 * rand(0.92, 1));
+      } else {
+        v = randDir(3, 6);
+      }
+      spark(k.p, v, rand(1.3, 2.2), Math.random() < 0.15 ? [1, 1, 1] : k.c, rand(0.1, 0.18), 2.2);
+    }
+    rockets.splice(r, 1);
+  }
+}
+
+// ================= 9. 贺卡文字 =================
+const merry = document.getElementById('merry');
+const pen = document.getElementById('pen');
+const toLine = document.getElementById('toLine');
+const wishBox = document.getElementById('wishes');
+const wishEls = WISHES.map(w => {
+  const d = document.createElement('div');
+  d.className = 'fade';
+  d.textContent = w;
+  wishBox.appendChild(d);
+  return d;
+});
+function updateCard(t) {
+  if (t >= T.write && !merry.classList.contains('write')) { merry.classList.add('write'); pen.classList.add('write'); }
+  toLine.classList.toggle('show', t >= T.to);
+  wishEls.forEach((el, i) => el.classList.toggle('show', t >= T.wish + i * 0.8));
+}
+
+// ================= 开始按钮 / 分享链接 =================
+const nameInput = document.getElementById('nameInput');
+let friendName = '';
+let started = false;
+let elapsed = 0;
+
+function begin() {
+  if (started) return;
+  friendName = nameInput.value.trim() || DEFAULT_NAME;
+  toLine.textContent = `To ${friendName}：`;
+  document.getElementById('start').classList.add('hide');
+  started = true;
+  elapsed = parseFloat(params.get('t') || '0');   // 调试用：?t=10 直接跳到第 10 秒
+}
+document.getElementById('goBtn').onclick = begin;
+nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') begin(); });
+// 链接里带 ?to=名字 就直接开始（发给朋友用）
+if (params.get('to')) {
+  nameInput.value = params.get('to');
+  setTimeout(begin, 300);
+} else {
+  nameInput.focus();
+}
+
+function shareUrl() {   // 现在的网址后面加上 ?to=名字（直接打开文件或放上网都能用）
+  const u = new URL(location.href);
+  u.search = '?to=' + encodeURIComponent(friendName);
+  u.hash = '';
+  return u.href;
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.opacity = 1;
+  setTimeout(() => (el.style.opacity = 0), 2000);
+}
+document.getElementById('replayBtn').onclick = () => (location.href = shareUrl());
+document.getElementById('copyBtn').onclick = async () => {
+  try { await navigator.clipboard.writeText(shareUrl()); toast('链接已复制'); }
+  catch { toast(shareUrl()); }
+};
+
+// ================= 镜头：故事发生时靠近礼物，圣诞树炸出来时拉远看整棵树 =================
+function updateCamera(t) {
+  const story = smooth((t - 2.4) / 2.6) * (1 - smooth((t - T.tree - 0.2) / 2.4));
+  const focus = V(stage.position.x + (portrait ? -0.85 : -1.65), 1.6, 0);   // 圣诞老人和礼物中间
+  const target = V(0, camY, 0).lerp(focus, story);
+  const dist = camDist * (1 - zoomIn * story);
+  const sway = uClock.value;
+  camera.position.set(target.x + Math.sin(sway * 0.12) * 0.8, target.y + 0.4 * story + Math.sin(sway * 0.09) * 0.2, dist);
+  camera.lookAt(target);
+}
+
+// ================= 动画循环 =================
+let firstMeteor = false, toolsShown = false, nextFirework = 0, nextMeteor = 0;
+let prev = performance.now();
+
+function frame(now) {
+  const dt = Math.min(Math.max((now - prev) / 1000, 0), 0.05);
+  prev = now;
+  uClock.value += dt;
+
+  if (started) {
+    elapsed += dt;
+    const t = elapsed;
+    updateWarp(t, dt);
+    if (t > 1.0 && !firstMeteor) { firstMeteor = true; shootingStar(); nextMeteor = t + rand(6, 9); }
+    updatePlane(t);
+    updateGift(t);
+    updateSanta(t, dt);
+    updateTree(t, dt);
+    updateCard(t);
+    // 最后：偶尔放烟花、划过流星，右上角出现按钮
+    if (t > T.wish + 2.5) {
+      if (t > nextFirework) { launch(); nextFirework = t + rand(3, 6); }
+      if (t > nextMeteor) { shootingStar(); nextMeteor = t + rand(6, 10); }
+      if (!toolsShown) { toolsShown = true; document.getElementById('tools').style.display = 'flex'; }
+    }
+  }
+
+  updateMeteors(dt);
+  updateRockets(dt);
+  updateFx(dt);
+
+  updateCamera(started ? elapsed : 0);
+  sky.position.copy(camera.position);   // 天空永远包着相机
+
+  composer.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  fitCamera();
+  updatePx();
+});
+</script>
+</body>
+</html>
