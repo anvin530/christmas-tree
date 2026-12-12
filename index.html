@@ -162,20 +162,30 @@ const DEFAULT_NAME = '亲爱的朋友';    // 没填名字的时候用这个
 const T = {
   plane: 1.6,       // 纸飞机开始往下飞
   land: 5.2,        // 纸飞机坠落，变成礼物
-  santa: 5.8,       // 圣诞老人骑着鹿飞过来
+  santa: 5.8,       // 圣诞老人骑着驯鹿飞过来
   santaLand: 8.6,   // 落在礼物旁边
   hopOff: 9.1,      // 圣诞老人从鹿背上跳下来，跑去拆礼物
   open: 10.9,       // 礼物盖子飞走
-  tree: 11.3,       // 圣诞树从礼物里炸出来
-  hopBack: 12.3,    // 圣诞老人跳回鹿背
-  leave: 13.6,      // 骑着鹿飞走
-  write: 14.2,      // 手写 Merry Christmas
-  to: 16.9,         // To 名字
-  wish: 17.7,       // 祝福一句一句出来
+  rings: 11.1,      // 三道金色光环从礼物里升起来，礼物化成星尘
+  hopBack: 11.9,    // 圣诞老人跳回鹿背
+  leave: 13.0,      // 骑着驯鹿飞走
+  disc: 13.0,       // 光环塌下来，铺成一片旋转的星河
+  gold: 14.4,       // 金色光柱从星河中间升起
+  weave: 15.2,      // 白色光丝旋转着，一层一层织成圣诞树
+  star: 18.0,       // 树顶的星星亮起来（带一个小小的原子光环）
+  write: 19.4,      // 手写 Merry Christmas
+  to: 22.1,         // To 名字
+  wish: 22.9,       // 祝福一句一句出来
 };
 
 const TREE_H = 8;     // 树高
-const TREE_R = 3.2;   // 树底的半径
+const TREE_R = 3.7;   // 树底的半径
+const DISC_R = 9.5;   // 星河的半径
+const CORE_Y = 4.2;   // 光环转的高度
+const RING_R = 3.2;   // 光环的半径
+const GIFT_Y = 0.9;   // 光环从礼物的这个高度冒出来
+
+
 
 // ================= 小工具 =================
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -675,13 +685,15 @@ function updateGift(t) {
     }
   }
   const pop = smooth((t - T.land) / 0.45);
-  gift.group.scale.setScalar(Math.max(0.001, pop + Math.sin(pop * Math.PI) * 0.3));
-  giftLight.intensity = 5 * pop;
+  const gone = 1 - smooth((t - T.rings - 0.5) / 0.8);   // 光环升起来以后，礼物化成星尘
+  gift.group.scale.setScalar(Math.max(0.001, (pop + Math.sin(pop * Math.PI) * 0.3) * gone));
+  if (t > T.rings + 0.6) once('giftDust', () => puff(V(0, 0.5, 0), 90, 1.4));
+  giftLight.intensity = 3 * pop * gone;
 
   // 快要打开时：盖子抖动，缝里透出光
   const shake = smooth((t - (T.open - 0.75)) / 0.5) * (t < T.open ? 1 : 0);   // 圣诞老人的手碰到盖子后开始抖
   seamMat.opacity = shake * (0.7 + 0.3 * Math.sin(t * 30));
-  giftLight.intensity += shake * 6;
+  giftLight.intensity += shake * 4;
   if (t < T.open) {
     gift.lid.position.set(0, GIFT_S * (0.86 + 0.03 * shake + Math.abs(Math.sin(t * 22)) * 0.025 * shake), 0);
     gift.lid.rotation.set(Math.sin(t * 31) * 0.03 * shake, 0, Math.sin(t * 38) * 0.05 * shake);
@@ -716,378 +728,615 @@ function updateGift(t) {
   giftM.lid.scale.copy(gift.lid.scale);
 }
 
-// ================= 6. 骑着鹿的圣诞老人：金色光点组成的剪影 =================
-// 做法：先在看不见的画布上把每个部位画出来，再往形状里撒光点（边缘密、里面疏）。
-// 腿、头、尾巴分开记，动画时绕着关节转，所以鹿会跑、会点头、会摇尾巴。
-const FIG_W = 512, FIG_H = 384, FIG_SC = 2;   // 画布大小（放大 2 倍取点更细）
-const FIG_U = 3.6 / FIG_W;                    // 画布上 1 像素 = 世界里多长
-const SANTA_RED = true;                       // 圣诞老人的衣服用红色；改成 false 就全身金色
 
-// 画布坐标 → 鹿自己的坐标（中心在画布中间，y 朝上）
-const figXY = (x, y) => [(x - FIG_W / 2) * FIG_U, -(y - FIG_H / 2) * FIG_U];
+// ================= 6. 圣诞老人和驯鹿：真实一点的 3D 模型 =================
+// 不用外部模型文件，全部用代码“捏”出来：身体、脖子、腿、胳膊都是沿着一条曲线、粗细会变的管子，
+// 再加上球、圆环这些小零件。颜色画在每个顶点上（背深、肚子浅），毛和绒布用凹凸贴图 + 丝绒光泽（sheen）。
+const C3 = hex => new THREE.Color(hex);
+const WHITE3 = C3('#ffffff');
+const mixC = (a, b, w) => a.clone().lerp(b, clamp01(w));
 
-// 关节（画布坐标）
-const RIG = {
-  head: [372, 112],
-  legs: [   // 前近、前远、后近、后远：上面的关节，膝盖
-    [[320, 226], [322, 288]],
-    [[300, 228], [298, 288]],
-    [[170, 214], [155, 286]],
-    [[188, 216], [175, 288]],
-  ],
-  tail: [136, 166],
-};
-
-// 沿着几个点画一条由粗变细的线（鹿角、腿、尾巴用）
-function taper(g, pts, w0, w1) {
-  const curve = new THREE.CatmullRomCurve3(pts.map(([x, y]) => new THREE.Vector3(x, y, 0)));
-  const n = 40, L = [], R = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const p = curve.getPoint(t), d = curve.getTangent(t);
-    const w = (w0 + (w1 - w0) * t) / 2;
-    L.push([p.x - d.y * w, p.y + d.x * w]);
-    R.push([p.x + d.y * w, p.y - d.x * w]);
-  }
-  g.beginPath();
-  g.moveTo(L[0][0], L[0][1]);
-  for (const q of L) g.lineTo(q[0], q[1]);
-  for (const q of R.reverse()) g.lineTo(q[0], q[1]);
-  g.closePath();
-  g.fill();
-  const [x0, y0] = pts[0], [x1, y1] = pts[pts.length - 1];
-  g.beginPath(); g.arc(x0, y0, w0 / 2, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.arc(x1, y1, w1 / 2, 0, Math.PI * 2); g.fill();
+// ---- 噪声：让毛、胡子看起来蓬松 ----
+const hash3 = (x, y, z) => { const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return h - Math.floor(h); };
+function noise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const L = (a, b, k) => a + (b - a) * k;
+  const c = (i, j, k) => hash3(xi + i, yi + j, zi + k);
+  return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v),
+           L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
 }
-const svg = (g, d) => g.fill(new Path2D(d));
-const circle = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
-const ellipse = (g, x, y, rx, ry, rot = 0) => { g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill(); };
+const fbm = (x, y, z) => 0.55 * noise3(x, y, z) + 0.3 * noise3(x * 2.13, y * 2.13, z * 2.13) + 0.15 * noise3(x * 4.37, y * 4.37, z * 4.37);
 
-// 每个部位：bone 骨头（0 不动，1 头，2-5 四条腿，6 尾巴，7 圣诞老人，8 缰绳），seg 1 = 膝盖以下
-// col 颜色，fill 里面的光点密度，edge 边缘光点密度，a 亮度，cut 被哪些部位挡住
-const GOLD = '#f3c873', GOLD_DIM = '#c99645', CREAM = '#fff1d8', WHITE = '#ffffff';
-const RED = SANTA_RED ? '#ff5a5f' : '#f6cf86';
-const FIG_PARTS = [
-  // ---------- 后面的（远的）腿和鹿角 ----------
-  { name: 'legFF1', bone: 3, seg: 0, col: GOLD_DIM, a: 0.55, cut: ['body'], draw: g => taper(g, [[301, 214], [300, 252], [298, 288]], 16, 10) },
-  { name: 'legFF2', bone: 3, seg: 1, col: GOLD_DIM, a: 0.55, draw: g => { taper(g, [[298, 286], [297, 308], [296, 328]], 8.5, 7); ellipse(g, 297, 333, 6.5, 5); } },
-  { name: 'legHF1', bone: 5, seg: 0, col: GOLD_DIM, a: 0.55, cut: ['body'], draw: g => taper(g, [[192, 200], [186, 248], [175, 288]], 26, 10) },
-  { name: 'legHF2', bone: 5, seg: 1, col: GOLD_DIM, a: 0.55, draw: g => { taper(g, [[175, 286], [179, 308], [182, 328]], 8, 7); ellipse(g, 183, 333, 6.5, 5); } },
-  { name: 'antlerFar', bone: 1, seg: 0, col: '#f7dca4', a: 0.7, cut: ['head', 'antlerNear'], draw: g => {
-    taper(g, [[384, 80], [390, 56], [402, 36], [418, 22], [438, 16]], 6.5, 2.6);
-    taper(g, [[388, 66], [404, 60], [414, 48]], 4, 2);
-    taper(g, [[398, 42], [414, 36], [422, 22]], 3.6, 1.8);
-    taper(g, [[416, 24], [420, 8]], 3, 1.5);
-  } },
-  // ---------- 鹿的身体 ----------
-  { name: 'tail', bone: 6, seg: 0, col: CREAM, a: 0.9, draw: g => taper(g, [[140, 166], [128, 156], [120, 144]], 10, 3) },
-  { name: 'body', bone: 0, seg: 0, col: GOLD, a: 0.8, cut: ['coat', 'trim', 'sack', 'sLeg', 'boot', 'arm', 'tail'], draw: g => svg(g,
-    'M 302 150 C 280 152 262 160 240 160 C 214 160 190 152 166 155 C 148 157 134 166 129 184 ' +
-    'C 125 200 130 214 142 224 C 156 230 172 226 186 222 C 214 224 244 232 274 236 ' +
-    'C 296 239 318 237 332 226 C 344 214 344 194 336 178 C 326 162 314 152 302 150 Z') },
-  { name: 'neck', bone: 0, seg: 0, col: GOLD, a: 0.8, cut: ['body', 'collar', 'ruff', 'arm', 'reins'], draw: g => svg(g,
-    'M 298 156 C 312 132 330 106 352 88 L 370 80 C 382 92 388 104 386 114 ' +
-    'C 378 136 364 160 346 196 C 330 180 316 168 298 156 Z') },
-  { name: 'ruff', bone: 0, seg: 0, col: CREAM, a: 0.75, cut: ['collar'], draw: g => svg(g,
-    'M 386 114 C 388 136 380 160 366 186 L 360 196 L 357 184 L 350 194 L 348 181 L 341 189 L 341 176 ' +
-    'C 352 158 366 136 376 114 Z') },
-  { name: 'collar', bone: 0, seg: 0, col: '#ffd77a', a: 1, glint: 0.035, draw: g => {
-    svg(g, 'M 316 150 C 332 162 350 166 366 160 L 362 171 C 347 177 330 174 312 162 Z');
-    circle(g, 330, 175, 4.2); circle(g, 344, 178, 4.6); circle(g, 358, 175, 4.2);
-  } },
-  { name: 'head', bone: 1, seg: 0, col: GOLD, a: 0.85, cut: ['antlerNear'], hole: g => ellipse(g, 386, 90, 3.6, 2.8, 0.3), draw: g => {
-    svg(g, 'M 358 86 C 362 74 374 70 386 74 C 400 80 414 88 428 98 C 438 104 442 110 438 115 ' +
-      'C 434 120 424 120 412 118 C 400 117 390 116 382 112 C 370 106 360 98 358 86 Z');
-    svg(g, 'M 368 80 C 358 70 348 64 334 62 C 340 72 350 82 364 88 Z');   // 耳朵
-  } },
-  { name: 'antlerNear', bone: 1, seg: 0, col: '#ffe9bb', a: 0.95, draw: g => {
-    taper(g, [[372, 78], [362, 54], [356, 32], [362, 14], [380, 4]], 8, 3);
-    taper(g, [[370, 70], [386, 62], [398, 50]], 4.8, 2.2);
-    taper(g, [[360, 48], [376, 40], [386, 28]], 4.2, 2);
-    taper(g, [[357, 32], [342, 22], [334, 8]], 3.8, 1.8);
-    taper(g, [[364, 14], [370, 0]], 3, 1.6);
-  } },
-  // ---------- 前面的（近的）腿 ----------
-  { name: 'legFN1', bone: 2, seg: 0, col: GOLD, a: 0.85, cut: ['body'], draw: g => taper(g, [[320, 212], [321, 252], [322, 288]], 18, 11) },
-  { name: 'legFN2', bone: 2, seg: 1, col: GOLD, a: 0.85, draw: g => { taper(g, [[322, 286], [323, 308], [324, 328]], 9.5, 8); ellipse(g, 325, 333, 7, 5.5); } },
-  { name: 'legHN1', bone: 4, seg: 0, col: GOLD, a: 0.85, cut: ['body'], draw: g => taper(g, [[174, 196], [166, 246], [155, 286]], 30, 11) },
-  { name: 'legHN2', bone: 4, seg: 1, col: GOLD, a: 0.85, draw: g => { taper(g, [[155, 284], [159, 308], [163, 328]], 9, 8); ellipse(g, 164, 333, 7, 5.5); } },
-  // ---------- 礼物袋和缰绳 ----------
-  { name: 'sack', bone: 0, seg: 0, col: '#d9a253', a: 0.7, cut: ['coat', 'trim'], draw: g => {
-    svg(g, 'M 160 164 C 140 154 136 124 148 106 C 160 92 182 88 196 96 C 210 106 214 134 208 154 C 204 166 180 172 160 164 Z');
-    taper(g, [[176, 96], [186, 86], [198, 82]], 6, 3.5);
-  } },
-  { name: 'reins', bone: 8, seg: 0, col: '#ffd77a', a: 0.9, edge: 0, fill: 2.2, draw: g => {
-    g.lineWidth = 2.2; g.strokeStyle = '#fff';
-    g.beginPath(); g.moveTo(314, 132); g.quadraticCurveTo(368, 150, 426, 114); g.stroke();
-  } },
-  // ---------- 圣诞老人 ----------
-  { name: 'coat', bone: 7, seg: 0, col: RED, a: 0.85, cut: ['trim', 'arm', 'beard', 'face'], hole: g => g.fillRect(200, 132, 96, 9), draw: g => svg(g,
-    'M 208 166 C 200 148 198 122 208 102 C 216 90 234 86 250 86 C 268 86 284 98 290 118 ' +
-    'C 296 136 294 154 286 168 C 264 174 232 174 208 166 Z') },
-  { name: 'buckle', bone: 7, seg: 0, col: '#ffd77a', a: 1, glint: 0, draw: g => {
-    g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.strokeRect(246, 130, 14, 13);
-  } },
-  { name: 'trim', bone: 7, seg: 0, col: WHITE, a: 0.9, draw: g => svg(g,
-    'M 204 160 C 232 170 264 170 291 160 L 289 174 C 264 183 232 183 206 174 Z') },
-  { name: 'sLeg', bone: 7, seg: 0, col: RED, a: 0.8, cut: ['trim', 'boot'], draw: g => { taper(g, [[258, 164], [274, 176], [286, 188]], 22, 18); taper(g, [[286, 186], [284, 202], [282, 218]], 17, 15); } },
-  { name: 'boot', bone: 7, seg: 0, col: '#b98a5a', a: 0.55, draw: g => svg(g, 'M 270 214 L 294 214 C 302 216 307 224 303 233 L 270 233 Z') },
-  { name: 'arm', bone: 7, seg: 0, col: RED, a: 0.85, cut: ['cuff', 'beard'], draw: g => taper(g, [[256, 102], [280, 124], [300, 132]], 17, 14) },
-  { name: 'cuff', bone: 7, seg: 0, col: WHITE, a: 0.9, draw: g => ellipse(g, 302, 132, 6, 9) },
-  { name: 'mitten', bone: 7, seg: 0, col: '#f3c873', a: 0.8, cut: ['cuff'], draw: g => ellipse(g, 313, 132, 9, 8) },
-  { name: 'face', bone: 7, seg: 0, col: '#ffd3b4', a: 0.75, cut: ['beard', 'brim', 'nose'], hole: g => circle(g, 251, 73, 2.2), draw: g => circle(g, 242, 76, 15.5) },
-  { name: 'beard', bone: 7, seg: 0, col: WHITE, a: 0.9, cut: ['nose'], draw: g => {
-    svg(g, 'M 224 78 C 220 100 230 118 245 122 C 260 118 266 98 263 80 C 254 88 234 88 224 78 Z');
-    ellipse(g, 253, 86, 10, 4.6, 0.15);
-  } },
-  { name: 'nose', bone: 7, seg: 0, col: '#ffb7a0', a: 0.85, draw: g => circle(g, 259, 80, 4.4) },
-  { name: 'hat', bone: 7, seg: 0, col: RED, a: 0.85, cut: ['brim', 'pompom'], draw: g => {
-    svg(g, 'M 224 66 C 224 46 238 36 254 40 C 264 44 268 54 265 66 Z');
-    svg(g, 'M 234 46 C 218 36 201 40 192 56 L 200 61 C 208 51 219 49 232 54 Z');
-  } },
-  { name: 'brim', bone: 7, seg: 0, col: WHITE, a: 0.9, draw: g => { g.beginPath(); g.roundRect(219, 61, 50, 13, 6.5); g.fill(); } },
-  { name: 'pompom', bone: 7, seg: 0, col: WHITE, a: 0.95, glint: 0.05, draw: g => circle(g, 192, 62, 7.5) },
-];
-
-// softCut：被坐着的圣诞老人挡住的那块鹿身（他跳下去时才亮起来，骨头 9）
-function buildFigure(parts, softCut = null) {
-  const W = FIG_W * FIG_SC, H = FIG_H * FIG_SC;
-  const raster = draw => {   // 把一个部位画成黑白遮罩，顺便记下它占的范围
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.scale(FIG_SC, FIG_SC);
-    g.fillStyle = '#fff';
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    draw(g);
-    const d = g.getImageData(0, 0, W, H).data;
-    const m = new Uint8Array(W * H);
-    let x0 = W, x1 = 0, y0 = H, y1 = 0;
-    for (let i = 0; i < m.length; i++) {
-      if (d[i * 4 + 3] > 110) {
-        m[i] = 1;
-        const x = i % W, y = (i / W) | 0;
-        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      }
-    }
-    m.box = [Math.max(1, x0), Math.min(W - 2, x1), Math.max(1, y0), Math.min(H - 2, y1)];
-    return m;
+// ---- 沿着一条曲线做一根粗细会变的管子 ----
+// pts：曲线经过的点；rad：每个点的半径 [宽, 厚]；ref：截面“宽”的方向
+// paint(q, n)：给顶点上色；shag(q, n)：顶点往外推多少（做出蓬松的毛）
+function sweep(pts, rad, o = {}) {
+  const seg = o.seg || 24, ring = o.ring || 16, ref = o.ref || V(0, 0, 1), closed = !!o.closed;
+  const curve = new THREE.CatmullRomCurve3(pts.map(p => V(p[0], p[1], p[2] || 0)), closed);
+  const R = rad.map(r => (Array.isArray(r) ? r : [r, r]));
+  const rAt = t => {
+    if (R.length === 1) return R[0];
+    const f = t * (R.length - 1), i = Math.min(R.length - 2, Math.floor(f)), u = f - i;
+    const r0 = R[Math.max(0, i - 1)], r1 = R[i], r2 = R[i + 1], r3 = R[Math.min(R.length - 1, i + 2)];
+    const cr = k => 0.5 * (2 * r1[k] + (-r0[k] + r2[k]) * u + (2 * r0[k] - 5 * r1[k] + 4 * r2[k] - r3[k]) * u * u + (-r0[k] + 3 * r1[k] - 3 * r2[k] + r3[k]) * u * u * u);
+    return [Math.max(0.002, cr(0)), Math.max(0.002, cr(1))];
   };
-  const masks = {};
-  for (const p of parts) masks[p.name] = raster(p.draw);
-
-  const pos = [], col = [], size = [], alpha = [], rig = [], rnd = [], glint = [];
-  for (const p of parts) {
-    const own = masks[p.name];
-    const soft = softCut && p.bone === 0 ? (p.cut || []).filter(n => softCut.has(n)).map(n => masks[n]) : [];
-    const cuts = (p.cut || []).filter(n => !(softCut && p.bone === 0 && softCut.has(n))).map(n => masks[n]);
-    const hole = p.hole ? raster(p.hole) : null;
-    const solid = j => own[j] && !(hole && hole[j]);
-    const inside = [], edge = [];
-    const [x0, x1, y0, y1] = own.box;
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const i = y * W + x;
-        if (!solid(i) || cuts.some(m => m[i])) continue;
-        inside.push(i);
-        if (!solid(i - 1) || !solid(i + 1) || !solid(i - W) || !solid(i + W)) edge.push(i);
+  const len = curve.getLength();
+  let avgR = 0;
+  for (const r of R) avgR += (r[0] + r[1]) / 2 / R.length;
+  const uvL = len / 0.25, uvR = Math.max(1, Math.round(2 * Math.PI * avgR / 0.25));   // 贴图大约每 0.25 重复一次
+  const pos = [], uv = [], clr = [], idx = [];
+  const P = V(0, 0, 0), T = V(0, 0, 0), S = V(0, 0, 0), U = V(0, 0, 0), n = V(0, 0, 0), q = V(0, 0, 0);
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg;
+    curve.getPoint(t, P);
+    curve.getTangent(t, T);
+    S.copy(ref).addScaledVector(T, -ref.dot(T));
+    if (S.lengthSq() < 1e-6) S.set(0, 1, 0).addScaledVector(T, -T.y);
+    S.normalize();
+    U.crossVectors(T, S);
+    const [rw, rh] = rAt(t);
+    for (let j = 0; j <= ring; j++) {
+      const a = (j / ring) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      n.copy(S).multiplyScalar(c * rh).addScaledVector(U, s * rw).normalize();
+      q.copy(P).addScaledVector(S, c * rw).addScaledVector(U, s * rh);
+      if (o.shag) q.addScaledVector(n, o.shag(q, n, t));
+      pos.push(q.x, q.y, q.z);
+      uv.push(t * uvL, (j / ring) * uvR);
+      const cc = o.paint ? o.paint(q, n, t) : (o.color || WHITE3);
+      clr.push(cc.r, cc.g, cc.b);
+    }
+  }
+  for (let i = 0; i < seg; i++) for (let j = 0; j < ring; j++) {
+    const a = i * (ring + 1) + j, b = a + ring + 1;
+    idx.push(a, a + 1, b + 1, a, b + 1, b);
+  }
+  if (!closed) {   // 两头封口
+    for (const [i, start] of [[0, true], [seg, false]]) {
+      curve.getPoint(i / seg, P);
+      const ci = pos.length / 3;
+      pos.push(P.x, P.y, P.z);
+      uv.push(i / seg * uvL, 0.5);
+      const cc = o.paint ? o.paint(P, T, i / seg) : (o.color || WHITE3);
+      clr.push(cc.r, cc.g, cc.b);
+      for (let j = 0; j < ring; j++) {
+        const a = i * (ring + 1) + j;
+        if (start) idx.push(ci, a + 1, a); else idx.push(ci, a, a + 1);
       }
     }
-    if (!inside.length) continue;
-    const underSanta = i => soft.some(m => m[i]);
-    const c = new THREE.Color(p.col);
-    const add = (i, s, a, isEdge) => {
-      const x = (i % W + Math.random()) / FIG_SC, y = (Math.floor(i / W) + Math.random()) / FIG_SC;
-      const [fx, fy] = figXY(x, y);
-      pos.push(fx, fy, rand(-0.015, 0.015));
-      const k = isEdge ? 1 : rand(0.55, 0.85);   // 里面的光点暗一点
-      col.push(c.r * k, c.g * k, c.b * k);
-      const g = Math.random() < (p.glint ?? 0.008) ? 1 : 0;   // 少数光点会闪成小星星
-      size.push(g ? rand(0.16, 0.26) : s);
-      alpha.push(a * p.a);
-      rig.push(underSanta(i) ? 9 : p.bone, p.seg);
-      rnd.push(Math.random());
-      glint.push(g);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // 管子接缝处（一圈的开头和结尾）法线取平均，不然会看到一条线
+  const nr = geo.attributes.normal;
+  const avg = (a, b) => {
+    n.fromBufferAttribute(nr, a).add(q.fromBufferAttribute(nr, b)).normalize();
+    nr.setXYZ(a, n.x, n.y, n.z); nr.setXYZ(b, n.x, n.y, n.z);
+  };
+  for (let i = 0; i <= seg; i++) avg(i * (ring + 1), i * (ring + 1) + ring);
+  if (closed) for (let j = 0; j <= ring; j++) avg(j, seg * (ring + 1) + j);
+  return geo;
+}
+// 一圈环（衣服的白毛边、皮带、项圈）：中心 c，水平的椭圆
+function hoop(c, rx, rz, tube, o = {}) {
+  const pts = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    pts.push([c[0] + Math.cos(a) * rx, c[1], (c[2] || 0) + Math.sin(a) * rz]);
+  }
+  return sweep(pts, [tube], { ...o, closed: true, ref: V(0, 1, 0), seg: o.seg || 48, ring: o.ring || 10 });
+}
+// 椭球（眼睛、鼻子、手套、绒球……）
+function ball(rx, ry, rz, at, o = {}) {
+  const g = new THREE.SphereGeometry(1, o.w || 20, o.h || 14);
+  g.scale(rx, ry, rz);
+  if (o.rz) g.rotateZ(o.rz);
+  if (o.ry) g.rotateY(o.ry);
+  g.translate(at[0], at[1], at[2] || 0);
+  if (o.shag) {
+    const p = g.attributes.position, nr = g.attributes.normal, q = V(0, 0, 0), n = V(0, 0, 0);
+    for (let i = 0; i < p.count; i++) {
+      q.fromBufferAttribute(p, i); n.fromBufferAttribute(nr, i);
+      q.addScaledVector(n, o.shag(q, n));
+      p.setXYZ(i, q.x, q.y, q.z);
+    }
+    g.computeVertexNormals();
+  }
+  return paintGeo(g, o.paint || o.color || WHITE3);
+}
+function paintGeo(g, paint) {
+  const p = g.attributes.position, nr = g.attributes.normal, c = new Float32Array(p.count * 3);
+  const q = V(0, 0, 0), n = V(0, 0, 0);
+  for (let i = 0; i < p.count; i++) {
+    q.fromBufferAttribute(p, i); n.fromBufferAttribute(nr, i);
+    const cc = typeof paint === 'function' ? paint(q, n, 0) : paint;
+    c[i * 3] = cc.r; c[i * 3 + 1] = cc.g; c[i * 3 + 2] = cc.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+// 把几块几何体拼成一块（少一些绘制次数，手机上更流畅）
+function merge(geos) {
+  let nv = 0, ni = 0;
+  for (const g of geos) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), clr = new Float32Array(nv * 3);
+  const idx = new Uint32Array(ni);
+  let ov = 0, oi = 0;
+  for (const g of geos) {
+    const A = g.attributes, cnt = A.position.count;
+    pos.set(A.position.array, ov * 3);
+    nrm.set(A.normal.array, ov * 3);
+    if (A.uv) uv.set(A.uv.array, ov * 2);
+    if (A.color) clr.set(A.color.array, ov * 3); else clr.fill(1, ov * 3, (ov + cnt) * 3);
+    if (g.index) { const src = g.index.array; for (let i = 0; i < src.length; i++) idx[oi + i] = src[i] + ov; oi += src.length; }
+    else { for (let i = 0; i < cnt; i++) idx[oi + i] = ov + i; oi += cnt; }
+    ov += cnt;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(clr, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+// 关节：在 parent 坐标里 p 点放一个可以转动的关节，返回 [关节, 关节里面的坐标系（和 parent 一样的坐标）]
+function joint(parent, p) {
+  const j = new THREE.Group();
+  j.position.copy(p);
+  parent.add(j);
+  const inner = new THREE.Group();
+  inner.position.copy(p).negate();
+  j.add(inner);
+  return [j, inner];
+}
+const addMesh = (geo, mat, parent) => { const m = new THREE.Mesh(geo, mat); parent.add(m); return m; };
+const anchor = (parent, p) => { const a = new THREE.Object3D(); a.position.copy(p); parent.add(a); return a; };
+
+// ---- 材质的小贴图：毛的细线、蓬松的白毛、绒布、麻袋 ----
+function bumpTex(draw) {
+  const t = canvasTex(256, 256, (g, n) => { g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); draw(g, n); });
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const furBump = bumpTex((g, n) => {
+  for (let i = 0; i < 3200; i++) {
+    const x = Math.random() * n, y = Math.random() * n, l = rand(6, 16), v = Math.floor(rand(30, 235));
+    g.strokeStyle = `rgb(${v},${v},${v})`;
+    g.lineWidth = rand(0.8, 1.8);
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + rand(-1.2, 1.2)); g.stroke();
+  }
+});
+const fluffBump = bumpTex((g, n) => {
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * n, y = Math.random() * n, r = rand(3, 10), v = Math.floor(rand(60, 230));
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, `rgba(${v},${v},${v},0.9)`); grd.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    g.fillStyle = grd; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+});
+const clothBump = bumpTex((g, n) => {
+  for (let i = 0; i < 9000; i++) {
+    const v = Math.floor(rand(90, 170));
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.fillRect(Math.random() * n, Math.random() * n, 1.5, 1.5);
+  }
+});
+const burlapBump = bumpTex((g, n) => {
+  for (let i = 0; i < n; i += 4) {
+    g.fillStyle = `rgb(${150 + (i % 8) * 6},${150 + (i % 8) * 6},${150 + (i % 8) * 6})`;
+    g.fillRect(i, 0, 2, n);
+    g.fillStyle = 'rgba(40,40,40,0.35)';
+    g.fillRect(0, i, n, 1.6);
+  }
+});
+const phys = o => new THREE.MeshPhysicalMaterial(o);
+const MAT = {
+  fur: phys({ vertexColors: true, roughness: 0.95, bumpMap: furBump, bumpScale: 2.5, sheen: 1, sheenRoughness: 0.45, sheenColor: C3('#9c8670') }),
+  antler: phys({ vertexColors: true, roughness: 0.7, bumpMap: clothBump, bumpScale: 1.5, sheen: 0.5, sheenRoughness: 0.5, sheenColor: C3('#a88f70') }),
+  hoof: phys({ color: '#242020', roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4, envMap, envMapIntensity: 0.12 }),
+  nose: phys({ color: '#1e1816', roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.4, envMap, envMapIntensity: 0.12 }),
+  eye: phys({ color: '#060404', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMap, envMapIntensity: 1.6 }),
+  velvet: phys({ color: '#a3101d', roughness: 0.78, bumpMap: clothBump, bumpScale: 0.6, sheen: 1, sheenRoughness: 0.32, sheenColor: C3('#ff6b6b') }),
+  white: phys({ vertexColors: true, color: '#b3aea6', roughness: 1, bumpMap: fluffBump, bumpScale: 4, sheen: 0.6, sheenRoughness: 0.6, sheenColor: C3('#d8d8d8') }),
+  skin: phys({ vertexColors: true, color: '#d6d6d6', roughness: 0.55, sheen: 0.4, sheenRoughness: 0.45, sheenColor: C3('#e8a890') }),
+  leather: phys({ color: '#1a1311', roughness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.35, envMap, envMapIntensity: 0.12 }),
+  gold: phys({ color: '#c99a48', metalness: 1, roughness: 0.32, envMap, envMapIntensity: 0.7 }),
+  harness: phys({ color: '#7c1422', roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.3, envMap, envMapIntensity: 0.35 }),
+  blanket: phys({ color: '#0f4f33', roughness: 0.8, bumpMap: clothBump, bumpScale: 0.6, sheen: 1, sheenRoughness: 0.35, sheenColor: C3('#47c08a'), side: THREE.DoubleSide }),
+  sack: phys({ color: '#8c6a46', roughness: 0.95, bumpMap: burlapBump, bumpScale: 3, sheen: 0.5, sheenColor: C3('#cfae84') }),
+};
+// 白毛：表面随机鼓起来一点
+const fluffy = (amp, f = 28) => q => amp * (fbm(q.x * f, q.y * f, q.z * f) - 0.35);
+
+// ================= 驯鹿 =================
+// 鹿自己的坐标：脸朝 +x，地面 y = 0，z 是左右（+z 是靠镜头的一边）
+const DC = {
+  body: C3('#6a5443'), back: C3('#45362a'), belly: C3('#b5a893'), mane: C3('#c7bca8'), rump: C3('#cfc5b2'),
+  leg: C3('#3b2d23'), sock: C3('#cbc4b7'), face: C3('#5a4636'), muzzle: C3('#887868'),
+  antlerBase: C3('#5a4433'), antlerTip: C3('#e0cfb2'),
+};
+const DEER_LEGS = [   // 肩/髋，膝（后腿是跗关节），球节；还有每段的形状
+  { piv: [0.4, 0.98], knee: [0.4, 0.36], fet: [0.41, 0.12], front: true },
+  { piv: [0.4, 0.98], knee: [0.4, 0.36], fet: [0.41, 0.12], front: true },
+  { piv: [-0.5, 1.0], knee: [-0.58, 0.38], fet: [-0.56, 0.12], front: false },
+  { piv: [-0.5, 1.0], knee: [-0.58, 0.38], fet: [-0.56, 0.12], front: false },
+];
+const LEG_Z = [0.15, -0.15, 0.15, -0.15];
+
+function buildDeer() {
+  const d = { legs: [] };
+  d.root = new THREE.Group();            // 放在飞行路线上（和以前光点鹿的中心对齐）
+  const lift = new THREE.Group();
+  lift.position.y = -1.08;               // 往下挪，蹄子刚好踩在地上
+  d.root.add(lift);
+  let B;
+  [d.body, B] = joint(lift, V(0, 0.95, 0));   // 跑起来时身体绕着重心前后摇
+
+  // ---- 身体 ----
+  const bodyPaint = (q, n) => {
+    let c = mixC(DC.body, DC.back, (n.y - 0.2) / 0.7);
+    c = mixC(c, DC.belly, (-n.y - 0.25) / 0.45);
+    c = mixC(c, DC.rump, smooth((-q.x - 0.62) / 0.12) * smooth((0.35 - n.y) / 0.6));
+    c = mixC(c, DC.mane, smooth((q.x - 0.5) / 0.1) * smooth((-n.y + 0.05) / 0.4) * smooth((n.x - 0.1) / 0.4));   // 胸口下面一点浅色长毛
+    return c;
+  };
+  addMesh(sweep(
+    [[-0.86, 0.96], [-0.76, 0.96], [-0.5, 0.93], [-0.15, 0.88], [0.2, 0.9], [0.46, 0.95], [0.63, 1.0], [0.7, 1.03]],
+    [[0.03, 0.03], [0.2, 0.21], [0.27, 0.27], [0.28, 0.27], [0.27, 0.3], [0.24, 0.29], [0.16, 0.2], [0.03, 0.03]],
+    { seg: 44, ring: 26, paint: bodyPaint, shag: (q, n) => (q.x > 0.3 && n.y < -0.1 ? 0.035 * fbm(q.x * 14, q.y * 30, q.z * 14) * smooth((-n.y - 0.1) / 0.5) : 0) }),
+  MAT.fur, B);
+
+  // ---- 脖子（喉咙一侧是浅色的长毛）----
+  let N;
+  [d.neck, N] = joint(B, V(0.48, 1.12, 0));
+  const maneW = n => smooth((n.x * 0.75 - n.y * 0.66 + 0.05) / 0.5);
+  addMesh(sweep(
+    [[0.36, 1.0], [0.53, 1.16], [0.68, 1.3], [0.79, 1.41], [0.84, 1.46]],
+    [[0.19, 0.22], [0.15, 0.18], [0.12, 0.13], [0.095, 0.1], [0.07, 0.07]],
+    { seg: 28, ring: 22, paint: (q, n) => mixC(DC.body, DC.mane, maneW(n)),
+      shag: (q, n) => maneW(n) * (0.012 + 0.038 * fbm(q.x * 9, q.y * 24, q.z * 9)) * smooth((1.39 - q.y) / 0.3) }),
+  MAT.fur, N);
+
+  // ---- 头 ----
+  let Hd;
+  [d.head, Hd] = joint(N, V(0.84, 1.42, 0));
+  const HO = new THREE.Group();   // 头的零件按原来的位置做好，整体往前下方挪一点
+  HO.position.set(0.04, -0.08, 0);
+  Hd.add(HO);
+  const headPaint = (q, n) => {
+    let c = mixC(DC.face, DC.muzzle, smooth((q.x - 0.99) / 0.1));
+    c = mixC(c, DC.mane, smooth((-n.y - 0.45) / 0.4) * smooth((q.x - 0.84) / 0.1));
+    c = mixC(c, DC.back, smooth((n.y - 0.6) / 0.3) * smooth((1.02 - q.x) / 0.1) * 0.6);
+    return c;
+  };
+  const headGeos = [
+    sweep([[0.71, 1.57], [0.79, 1.59], [0.9, 1.555], [1.0, 1.48], [1.08, 1.425], [1.14, 1.39]],
+      [[0.03, 0.03], [0.088, 0.098], [0.083, 0.09], [0.068, 0.074], [0.06, 0.066], [0.03, 0.036]], { seg: 30, ring: 22, paint: headPaint }),
+  ];
+  for (const s of [1, -1]) {   // 耳朵
+    headGeos.push(sweep([[0.8, 1.6, 0.06 * s], [0.78, 1.645, 0.13 * s], [0.75, 1.665, 0.2 * s]],
+      [[0.025, 0.01], [0.042, 0.014], [0.008, 0.005]], { ref: V(0, 1, 0), seg: 14, ring: 10, paint: () => DC.face }));
+  }
+  addMesh(merge(headGeos), MAT.fur, HO);
+  addMesh(ball(0.036, 0.034, 0.052, [1.142, 1.398, 0]), MAT.nose, HO);
+  addMesh(merge([ball(0.017, 0.016, 0.012, [0.93, 1.556, 0.071]), ball(0.017, 0.016, 0.012, [0.93, 1.556, -0.071])]), MAT.eye, HO);
+  // 鹿角：一根主干往上往后弯，再往前翘，几根分叉
+  const antlerGeos = [];
+  const aPaint = q => mixC(DC.antlerBase, DC.antlerTip, (q.y - 1.66) / 0.7);
+  for (const s of [1, -1]) {
+    const beam = [[0.83, 1.62, 0.05 * s], [0.8, 1.78, 0.1 * s], [0.72, 1.95, 0.17 * s], [0.73, 2.12, 0.22 * s], [0.83, 2.25, 0.23 * s], [0.95, 2.29, 0.19 * s]];
+    antlerGeos.push(sweep(beam, [0.03, 0.027, 0.023, 0.018, 0.012, 0.004], { seg: 32, ring: 9, ref: V(1, 0, 0), paint: aPaint }));
+    const tine = (pts, r0) => antlerGeos.push(sweep(pts, [r0, r0 * 0.7, 0.004], { seg: 12, ring: 7, ref: V(1, 0, 0), paint: aPaint }));
+    tine([[0.82, 1.72, 0.08 * s], [0.9, 1.775, 0.075 * s], [0.97, 1.765, 0.05 * s]], 0.016);
+    tine([[0.75, 1.9, 0.15 * s], [0.83, 1.97, 0.15 * s], [0.9, 2.03, 0.13 * s]], 0.014);
+    tine([[0.73, 2.08, 0.21 * s], [0.69, 2.18, 0.26 * s], [0.67, 2.27, 0.28 * s]], 0.012);
+    tine([[0.83, 2.24, 0.23 * s], [0.85, 2.34, 0.25 * s], [0.83, 2.41, 0.26 * s]], 0.01);
+    tine([[0.9, 2.27, 0.21 * s], [0.98, 2.36, 0.21 * s], [1.02, 2.41, 0.2 * s]], 0.009);
+  }
+  addMesh(merge(antlerGeos), MAT.antler, HO);
+  d.bit = [anchor(HO, V(1.05, 1.41, 0.058)), anchor(HO, V(1.05, 1.41, -0.058))];   // 缰绳拴在嘴边
+
+  // ---- 四条腿：每条三节（上面、小腿、蹄子），都能在关节处转 ----
+  for (let i = 0; i < 4; i++) {
+    const L = DEER_LEGS[i], z = LEG_Z[i];
+    const legPaint = q => {
+      let c = mixC(DC.leg, DC.body, smooth((q.y - 0.62) / 0.2));
+      c = mixC(c, DC.sock, smooth((0.2 - q.y) / 0.05) * smooth((q.y - 0.07) / 0.03));
+      return c;
     };
-    const fillN = Math.round(inside.length / (FIG_SC * FIG_SC) * (p.fill ?? 0.16));
-    for (let k = 0; k < fillN; k++) add(inside[Math.floor(Math.random() * inside.length)], rand(0.035, 0.06), 0.45, false);
-    if (edge.length) {
-      const edgeN = Math.round(edge.length / FIG_SC * (p.edge ?? 1.1));
-      for (let k = 0; k < edgeN; k++) add(edge[Math.floor(Math.random() * edge.length)], rand(0.03, 0.045), 1.0, true);
-    }
+    const leg = {};
+    let A, K, F;
+    [leg.a, A] = joint(B, V(L.piv[0], L.piv[1], z));
+    const upper = L.front
+      ? sweep([[0.4, 1.02, z], [0.43, 0.84, z], [0.41, 0.64, z], [0.4, 0.5, z], [0.4, 0.36, z]],
+        [[0.1, 0.11], [0.11, 0.125], [0.08, 0.086], [0.054, 0.057], [0.046, 0.05]], { seg: 22, ring: 14, paint: legPaint })
+      : sweep([[-0.5, 1.04, z], [-0.45, 0.85, z], [-0.44, 0.66, z], [-0.5, 0.52, z], [-0.58, 0.38, z]],
+        [[0.13, 0.14], [0.14, 0.16], [0.108, 0.118], [0.07, 0.076], [0.046, 0.05]], { seg: 22, ring: 14, paint: legPaint });
+    addMesh(upper, MAT.fur, A);
+    [leg.b, K] = joint(A, V(L.knee[0], L.knee[1], z));
+    addMesh(ball(0.046, 0.05, 0.044, [L.knee[0], L.knee[1], z], { paint: legPaint }), MAT.fur, K);   // 膝盖
+    const kx = L.knee[0], fx = L.fet[0];
+    const cannon = [sweep([[kx, L.knee[1] + 0.02, z], [(kx + fx) / 2, 0.25, z], [fx, 0.12, z]],
+      [[0.05, 0.054], [0.042, 0.046], [0.042, 0.046]], { seg: 14, ring: 12, paint: legPaint })];
+    if (!L.front) cannon.push(ball(0.03, 0.035, 0.028, [kx - 0.025, L.knee[1] + 0.02, z], { paint: legPaint }));   // 后腿的跗关节往后凸一点
+    addMesh(merge(cannon), MAT.fur, K);
+    addMesh(ball(0.038, 0.042, 0.036, [fx, 0.125, z], { paint: legPaint }), MAT.fur, K);   // 球节
+    [leg.c, F] = joint(K, V(fx, 0.12, z));
+    addMesh(sweep([[fx, 0.13, z], [fx + 0.02, 0.065, z], [fx + 0.035, 0.04, z]], [[0.038, 0.041], [0.034, 0.037], [0.031, 0.033]],
+      { seg: 8, ring: 12, paint: legPaint }), MAT.fur, F);
+    addMesh(merge([   // 驯鹿的蹄子很大，分成两瓣
+      ball(0.064, 0.036, 0.031, [fx + 0.055, 0.03, z + 0.024], { rz: -0.25 }),
+      ball(0.064, 0.036, 0.031, [fx + 0.055, 0.03, z - 0.024], { rz: -0.25 }),
+    ]), MAT.hoof, F);
+    leg.hoof = anchor(F, V(fx + 0.05, 0.02, z));
+    d.legs.push(leg);
   }
-  return geometry({
-    position: [pos, 3], aColor: [col, 3], aSize: [size, 1], aAlpha: [alpha, 1], aRig: [rig, 2], aRand: [rnd, 1], aGlint: [glint, 1],
-  });
+
+  // ---- 尾巴 ----
+  let Tl;
+  [d.tail, Tl] = joint(B, V(-0.8, 1.0, 0));
+  addMesh(sweep([[-0.8, 1.01], [-0.87, 0.99], [-0.91, 0.94]], [[0.05, 0.045], [0.046, 0.04], [0.012, 0.012]],
+    { seg: 10, ring: 12, paint: (q, n) => mixC(DC.rump, DC.back, (n.y - 0.2) / 0.5), shag: fluffy(0.02, 30) }), MAT.fur, Tl);
+
+  // ---- 鞍毯、礼物袋、项圈和铃铛 ----
+  const blanket = new THREE.CylinderGeometry(0.296, 0.296, 0.48, 28, 1, true, Math.PI / 2 - 1.15, 2.3);
+  blanket.rotateZ(Math.PI / 2);
+  blanket.translate(-0.06, 0.885, 0);
+  addMesh(blanket, MAT.blanket, B);
+  const trims = [];
+  for (const s of [1, -1]) trims.push(sweep([[-0.3, 1.005, 0.276 * s], [-0.06, 1.0, 0.278 * s], [0.18, 1.005, 0.276 * s]], [0.014], { seg: 10, ring: 6 }));
+  for (const x of [-0.3, 0.18]) {
+    const pts = [];
+    for (let i = 0; i <= 12; i++) { const a = -1.15 + 2.3 * i / 12; pts.push([x, 0.885 + 0.3 * Math.cos(a), 0.3 * Math.sin(a)]); }
+    trims.push(sweep(pts, [0.014], { seg: 24, ring: 6 }));
+  }
+  addMesh(merge(trims), MAT.gold, B);
+  // 礼物袋：鼓鼓的麻布袋靠在圣诞老人身后，袋口扎着，露出两个小礼物
+  addMesh(merge([
+    sweep([[-0.44, 1.12], [-0.48, 1.24], [-0.55, 1.38], [-0.6, 1.47], [-0.62, 1.5], [-0.65, 1.55]],
+      [[0.17, 0.15], [0.21, 0.18], [0.17, 0.15], [0.07, 0.065], [0.055, 0.05], [0.09, 0.08]],
+      { seg: 30, ring: 20, shag: q => 0.02 * (fbm(q.x * 7, q.y * 7, q.z * 7) - 0.45) }),
+  ]), MAT.sack, B);
+  addMesh(hoop([-0.615, 1.49, 0], 0.06, 0.06, [0.012, 0.01], { seg: 20, ring: 6 }), MAT.gold, B);
+  const giftA = new RoundedBoxGeometry(0.12, 0.12, 0.12, 2, 0.014); giftA.rotateZ(0.5); giftA.translate(-0.64, 1.6, 0.03);
+  const giftB = new RoundedBoxGeometry(0.09, 0.11, 0.09, 2, 0.012); giftB.rotateZ(-0.2); giftB.translate(-0.69, 1.58, -0.05);
+  addMesh(giftA, paperMat, B);
+  addMesh(giftB, phys({ color: '#1f5f9e', roughness: 0.5, clearcoat: 0.5 }), B);
+  // 项圈（红色皮带）+ 三个金铃铛
+  const collarC = V(0.6, 1.22, 0), axis = V(0.62, 0.78, 0).normalize();
+  const collar = hoop([0, 0, 0], 0.165, 0.152, [0.03, 0.016], { seg: 40, ring: 8 });
+  collar.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), axis));
+  collar.translate(collarC.x, collarC.y, collarC.z);
+  addMesh(collar, MAT.harness, B);
+  const front = V(0.78, -0.62, 0).normalize();
+  const bells = [-0.07, 0, 0.07].map(zz => ball(0.03, 0.03, 0.03, [collarC.x + front.x * 0.2, collarC.y + front.y * 0.2 - 0.02, zz]));
+  addMesh(merge(bells), MAT.gold, B);
+  d.horn = [anchor(B, V(0.16, 1.17, 0.2)), anchor(B, V(0.16, 1.17, -0.2))];   // 圣诞老人不在时，缰绳搭在这里
+  d.seat = anchor(B, V(-0.07, 1.235, 0));     // 圣诞老人坐的位置（他的髋关节）
+  d.tailTip = anchor(Tl, V(-0.9, 0.95, 0));
+  d.root.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+  return d;
 }
-
-const FIG_VERT = `
-  attribute vec3 aColor; attribute float aSize; attribute float aAlpha; attribute vec2 aRig; attribute float aRand; attribute float aGlint;
-  uniform float uClock, uPx, uScale, uFade, uMirror;
-  uniform vec2 uHeadPiv, uTailPiv, uHip[4], uKnee[4];
-  uniform float uHeadA, uTailA, uSantaDy, uSantaA, uReinsA, uA1[4], uA2[4];
-  varying vec3 vColor; varying float vA; varying float vGlint;
-  vec2 rot(vec2 p, vec2 c, float a) {
-    float s = sin(a), k = cos(a);
-    p -= c;
-    return c + vec2(k * p.x - s * p.y, s * p.x + k * p.y);
+// 鹿的姿势：P.legs[i] = [上, 膝, 球节]，pitch 身体前后摇，bob 上下，neck/head 点头，headYaw 转头，tail 尾巴
+function poseDeer(d, P) {
+  d.body.rotation.z = P.pitch;
+  d.body.position.y = 0.95 + P.bob;
+  d.neck.rotation.z = P.neck;
+  d.head.rotation.set(0, P.headYaw, P.head);
+  d.tail.rotation.z = P.tail;
+  for (let i = 0; i < 4; i++) {
+    d.legs[i].a.rotation.z = P.legs[i][0];
+    d.legs[i].b.rotation.z = P.legs[i][1];
+    d.legs[i].c.rotation.z = P.legs[i][2];
   }
-  void main() {
-    vec3 p = position;
-    int b = int(aRig.x + 0.5);
-    if (b == 1) p.xy = rot(p.xy, uHeadPiv, uHeadA);
-    else if (b >= 2 && b <= 5) {
-      int i = b - 2;
-      if (aRig.y > 0.5) p.xy = rot(p.xy, uKnee[i], uA2[i]);
-      p.xy = rot(p.xy, uHip[i], uA1[i]);
-    }
-    else if (b == 6) p.xy = rot(p.xy, uTailPiv, uTailA);
-    else if (b == 7) p.y += uSantaDy;
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    float tw = 0.5 + 0.5 * sin(uClock * (1.5 + aRand * 4.0) + aRand * 60.0);
-    vColor = aColor;
-    vGlint = aGlint;
-    float boneA = b == 7 ? uSantaA : (b == 8 ? uReinsA : (b == 9 ? 1.0 - uSantaA : 1.0));   // 圣诞老人跳下来时：坐着的他和缰绳隐藏，被他挡住的鹿背亮起来
-    vA = aAlpha * uFade * boneA * mix(0.7 + 0.3 * tw, pow(tw, 3.0) * 1.4, aGlint);
-    if (uMirror > 0.5) { float wy = (modelMatrix * vec4(p, 1.0)).y; vA *= wy < 0.0 ? 0.55 * exp(wy * 0.9) : 0.0; }   // 倒影：离地面越远越淡
-    gl_PointSize = uPx * aSize * uScale * mix(1.0, 0.6 + 0.6 * tw, aGlint) / -mv.z;
-  }`;
-const FIG_FRAG = `
-  varying vec3 vColor; varying float vA; varying float vGlint;
-  void main() {
-    vec2 c = gl_PointCoord - 0.5;
-    float r = length(c) * 2.0;
-    float dotA = smoothstep(1.0, 0.0, r);
-    dotA *= dotA;
-    float rays = max(0.0, 1.0 - abs(c.x) * 16.0) * smoothstep(0.5, 0.0, abs(c.y))
-               + max(0.0, 1.0 - abs(c.y) * 16.0) * smoothstep(0.5, 0.0, abs(c.x));
-    float a = mix(dotA, max(dotA * dotA, rays * 0.9), vGlint);
-    gl_FragColor = vec4(vColor, a * vA);
-  }`;
-
-function rigUniforms(rig) {   // 每个光点人物自己的一套关节
+}
+// 飞的时候（fly = 1）四条腿像在空中奔跑；站着（fly = 0）时慢慢呼吸、东张西望
+function deerPose(phase, fly, look, time) {
+  const S = a => Math.sin(phase + a);
+  const idle = 1 - fly;
+  const legs = [
+    [fly * (0.85 + 0.42 * S(0)) + idle * 0.02, fly * (-1.5 - 0.5 * S(0.9)), fly * (-0.5 - 0.3 * S(1.4))],
+    [fly * (0.85 + 0.42 * S(-0.7)) + idle * 0.03, fly * (-1.5 - 0.5 * S(0.2)), fly * (-0.5 - 0.3 * S(0.7))],
+    [fly * (-0.62 + 0.36 * S(Math.PI)) - idle * 0.02, fly * (-0.3 + 0.3 * S(Math.PI + 0.9)), fly * (-0.35 + 0.25 * S(Math.PI + 1.3))],
+    [fly * (-0.62 + 0.36 * S(Math.PI - 0.7)) - idle * 0.03, fly * (-0.3 + 0.3 * S(Math.PI + 0.2)), fly * (-0.35 + 0.25 * S(Math.PI + 0.6))],
+  ];
   return {
-    uScale: { value: 1 }, uFade: { value: 1 }, uSantaA: { value: 1 }, uReinsA: { value: 1 },
-    uHeadPiv: { value: new THREE.Vector2(...figXY(...rig.head)) }, uHeadA: { value: 0 },
-    uTailPiv: { value: new THREE.Vector2(...figXY(...(rig.tail || rig.head))) }, uTailA: { value: 0 },
-    uHip: { value: rig.legs.map(l => new THREE.Vector2(...figXY(...l[0]))) },
-    uKnee: { value: rig.legs.map(l => new THREE.Vector2(...figXY(...l[1]))) },
-    uA1: { value: [0, 0, 0, 0] }, uA2: { value: [0, 0, 0, 0] }, uSantaDy: { value: 0 },
+    legs,
+    pitch: fly * 0.05 * S(0.5),
+    bob: fly * 0.025 * Math.sin(phase * 2) + idle * 0.006 * Math.sin(time * 1.7),
+    neck: fly * (-0.32 + 0.05 * S(1.0)) + idle * (0.02 * Math.sin(time * 0.9)),
+    head: fly * (0.1 - 0.06 * S(1.2)) + idle * (look[1] + 0.03 * Math.sin(time * 1.3)),
+    headYaw: idle * look[0],
+    tail: 0.25 * Math.sin(time * (fly > 0.5 ? 9 : 2.5)) * (0.4 + 0.6 * fly) + fly * 0.35,
   };
 }
-const figUniforms = rigUniforms(RIG);
-function figMaterial(mirror, U = figUniforms) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uClock, uPx, ...U, uMirror: { value: mirror ? 1 : 0 } },
-    vertexShader: FIG_VERT, fragmentShader: FIG_FRAG,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  });
-}
 
-// 姿势：fly 0 = 站着，1 = 飞；phase 是跑步的节奏
-function setPose(phase, fly, look = 0) {
-  const S = a => Math.sin(phase + a);
-  const A1 = figUniforms.uA1.value, A2 = figUniforms.uA2.value;
-  // 前腿：往前伸、膝盖往后收（像在空中跑）
-  A1[0] = fly * (0.85 + 0.42 * S(0));
-  A2[0] = fly * (-1.45 - 0.5 * S(0.9));
-  A1[1] = fly * (0.85 + 0.42 * S(-0.7));
-  A2[1] = fly * (-1.45 - 0.5 * S(0.2));
-  // 后腿：往后蹬直
-  A1[2] = fly * (-0.62 + 0.36 * S(Math.PI));
-  A2[2] = fly * (-0.32 + 0.3 * S(Math.PI + 0.9));
-  A1[3] = fly * (-0.62 + 0.36 * S(Math.PI - 0.7));
-  A2[3] = fly * (-0.32 + 0.3 * S(Math.PI + 0.2));
-  figUniforms.uHeadA.value = fly * 0.045 * S(0.5) + (1 - fly) * (look + 0.02 * Math.sin(uClock.value * 1.3));
-  figUniforms.uTailA.value = 0.18 * Math.sin(uClock.value * (fly ? 9 : 3)) - fly * 0.25;
-  figUniforms.uSantaDy.value = fly * 0.014 * Math.sin(phase * 2 + 0.6);
+// ================= 圣诞老人 =================
+// 他自己的坐标：脸朝 +x，脚踩 y = 0，个子约 1.47（含帽子）
+const SKIN = C3('#dea58b'), ROSE = C3('#cf6f63');
+function buildSanta() {
+  const s = { arms: [], legs: [] };
+  s.root = new THREE.Group();
+  let U;
+  [s.upper, U] = joint(s.root, V(0, 0.6, 0));   // 上半身（弯腰、后仰）
+  const fur = (pts, r, o = {}) => sweep(pts, r, { shag: fluffy(0.014, 34), ring: 14, ...o });
+  // ---- 大肚子红外套 ----
+  addMesh(sweep(
+    [[0.0, 0.38], [0.012, 0.53], [0.04, 0.7], [0.032, 0.85], [0.0, 0.98], [0.0, 1.06], [0.01, 1.11]],
+    [[0.28, 0.29], [0.275, 0.295], [0.272, 0.31], [0.25, 0.262], [0.21, 0.18], [0.12, 0.1], [0.07, 0.07]],
+    { seg: 36, ring: 28 }), MAT.velvet, U);
+  // 白毛边：下摆、门襟、领口
+  addMesh(merge([
+    hoop([0.002, 0.39, 0], 0.296, 0.286, [0.038, 0.032], { shag: fluffy(0.012, 34) }),
+    fur([[0.29, 0.39], [0.308, 0.53], [0.352, 0.7], [0.296, 0.85], [0.186, 0.98], [0.11, 1.05]], [[0.048, 0.02]], { seg: 30 }),
+    hoop([0.004, 1.065, 0], 0.12, 0.14, [0.035, 0.03], { shag: fluffy(0.012, 34) }),
+  ]), MAT.white, U);
+  // 黑皮带 + 金扣
+  addMesh(hoop([0.04, 0.665, 0], 0.316, 0.277, [0.042, 0.012], { seg: 48, ring: 6 }), MAT.leather, U);
+  const buckle = new RoundedBoxGeometry(0.025, 0.09, 0.11, 2, 0.008);
+  buckle.translate(0.362, 0.665, 0);
+  addMesh(buckle, MAT.gold, U);
+  // ---- 头 ----
+  let Hd;
+  [s.head, Hd] = joint(U, V(0.01, 1.1, 0));
+  const facePaint = (q, n) => mixC(SKIN, ROSE, smooth((n.x - 0.45) / 0.3) * smooth((Math.abs(n.z) - 0.25) / 0.3) * smooth((1.22 - q.y) / 0.04) * 0.8);
+  addMesh(merge([
+    ball(0.104, 0.116, 0.104, [0.03, 1.2, 0], { paint: facePaint }),
+    ball(0.02, 0.034, 0.014, [0.025, 1.2, 0.1], { color: SKIN }), ball(0.02, 0.034, 0.014, [0.025, 1.2, -0.1], { color: SKIN }),   // 耳朵
+    ball(0.03, 0.026, 0.028, [0.131, 1.196, 0], { color: mixC(SKIN, ROSE, 0.7) }),   // 红红的鼻子
+  ]), MAT.skin, Hd);
+  addMesh(merge([ball(0.012, 0.013, 0.009, [0.12, 1.226, 0.038]), ball(0.012, 0.013, 0.009, [0.12, 1.226, -0.038])]), MAT.eye, Hd);
+  const whites = [];
+  // 胡子：从脸颊一直垂到胸口，毛顺着往下
+  whites.push(sweep([[0.05, 1.215], [0.085, 1.14], [0.11, 1.05], [0.105, 0.97], [0.08, 0.905]],
+    [[0.108, 0.06], [0.126, 0.085], [0.115, 0.08], [0.085, 0.06], [0.02, 0.016]],
+    { seg: 30, ring: 22, shag: q => 0.006 + 0.03 * (fbm(q.x * 30, q.y * 7, q.z * 30) - 0.35), paint: q => mixC(C3('#c9c4bc'), WHITE3, (q.y - 0.92) / 0.25) }));
+  for (const sd of [1, -1]) {
+    whites.push(fur([[0.135, 1.172, 0], [0.142, 1.166, 0.035 * sd], [0.127, 1.156, 0.07 * sd], [0.106, 1.136, 0.092 * sd]], [0.022, 0.024, 0.018, 0.008], { seg: 14 }));   // 八字胡
+    whites.push(fur([[0.126, 1.25, 0.012 * sd], [0.12, 1.26, 0.04 * sd], [0.106, 1.255, 0.068 * sd]], [0.011, 0.015, 0.007], { seg: 10, ring: 10 }));   // 眉毛
+  }
+  whites.push(ball(0.085, 0.072, 0.118, [-0.035, 1.185, 0], { shag: fluffy(0.016, 30) }));   // 后脑勺的白头发
+  // 帽子：白毛边 + 往后耷拉的红帽子 + 绒球
+  const brim = hoop([0, 0, 0], 0.112, 0.114, [0.035, 0.03], { shag: fluffy(0.01, 34) });
+  brim.rotateZ(0.12); brim.translate(0.02, 1.296, 0);
+  whites.push(brim);
+  whites.push(ball(0.046, 0.046, 0.046, [-0.243, 1.33, 0], { shag: fluffy(0.014, 34) }));
+  addMesh(merge(whites), MAT.white, Hd);
+  addMesh(sweep([[0.022, 1.294], [0.014, 1.36], [-0.03, 1.44], [-0.11, 1.482], [-0.19, 1.45], [-0.235, 1.37]],
+    [0.104, 0.096, 0.075, 0.052, 0.034, 0.02], { seg: 30, ring: 20 }), MAT.velvet, Hd);
+  // ---- 两只手：肩膀、手肘可以转 ----
+  for (const sd of [1, -1]) {
+    const arm = {};
+    let A, E;
+    [arm.sh, A] = joint(U, V(0, 0.99, 0.215 * sd));
+    addMesh(sweep([[0, 1.02, 0.215 * sd], [0, 0.9, 0.222 * sd], [0, 0.77, 0.222 * sd]], [0.074, 0.071, 0.063], { seg: 14, ring: 16 }), MAT.velvet, A);
+    [arm.el, E] = joint(A, V(0, 0.77, 0.222 * sd));
+    addMesh(sweep([[0, 0.79, 0.222 * sd], [0, 0.69, 0.222 * sd], [0, 0.6, 0.222 * sd]], [0.063, 0.06, 0.055], { seg: 12, ring: 16 }), MAT.velvet, E);
+    addMesh(ball(0.064, 0.064, 0.064, [0, 0.77, 0.222 * sd]), MAT.velvet, E);   // 手肘
+    addMesh(hoop([0, 0.6, 0.222 * sd], 0.064, 0.064, [0.028, 0.022], { shag: fluffy(0.01, 34) }), MAT.white, E);
+    addMesh(merge([ball(0.044, 0.056, 0.046, [0.004, 0.545, 0.222 * sd]), ball(0.017, 0.03, 0.018, [0.035, 0.565, 0.205 * sd], { rz: 0.4 })]), MAT.leather, E);
+    arm.hand = anchor(E, V(0.01, 0.54, 0.222 * sd));
+    s.arms.push(arm);
+  }
+  // ---- 两条腿：红裤子 + 黑靴子 ----
+  for (const sd of [1, -1]) {
+    const leg = {};
+    let Lg, K;
+    [leg.hip, Lg] = joint(s.root, V(0, 0.6, 0.11 * sd));
+    addMesh(sweep([[0, 0.64, 0.11 * sd], [0, 0.48, 0.112 * sd], [0, 0.33, 0.112 * sd]], [0.115, 0.104, 0.088], { seg: 14, ring: 16 }), MAT.velvet, Lg);
+    addMesh(ball(0.086, 0.086, 0.086, [0, 0.33, 0.112 * sd]), MAT.velvet, Lg);   // 膝盖
+    [leg.knee, K] = joint(Lg, V(0, 0.33, 0.112 * sd));
+    addMesh(sweep([[0, 0.35, 0.112 * sd], [0, 0.27, 0.112 * sd]], [0.084, 0.078], { seg: 6, ring: 16 }), MAT.velvet, K);
+    addMesh(merge([
+      sweep([[0, 0.3, 0.112 * sd], [0, 0.18, 0.112 * sd], [0, 0.07, 0.112 * sd]], [0.076, 0.071, 0.068], { seg: 10, ring: 16 }),
+      sweep([[-0.075, 0.055, 0.112 * sd], [0, 0.056, 0.112 * sd], [0.1, 0.05, 0.112 * sd], [0.16, 0.05, 0.112 * sd], [0.185, 0.055, 0.112 * sd]],
+        [[0.055, 0.055], [0.062, 0.056], [0.056, 0.046], [0.04, 0.034], [0.01, 0.01]], { seg: 18, ring: 16 }),
+    ]), MAT.leather, K);
+    addMesh(hoop([0, 0.3, 0.112 * sd], 0.082, 0.082, [0.026, 0.02], { shag: fluffy(0.01, 34) }), MAT.white, K);
+    s.legs.push(leg);
+  }
+  s.root.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+  return s;
 }
-
-// ---------- 站着的圣诞老人（跳下鹿去拆礼物用）：同一套光点画法，画布坐标和鹿一样，脚踩在 y≈338 ----------
-// 骨头：1 头，2 近的手，3 远的手，4 近的腿，5 远的腿（seg 1 = 手肘/膝盖以下）
-const ST_RIG = {
-  head: [264, 208],
-  legs: [
-    [[282, 222], [290, 248]],   // 近的手：肩膀、手肘
-    [[238, 222], [232, 248]],   // 远的手
-    [[270, 288], [272, 312]],   // 近的腿：屁股、膝盖
-    [[246, 288], [246, 312]],   // 远的腿
-  ],
+// 圣诞老人的姿势（角度都是弧度）：
+// lean 弯腰（正数往前）；arm/leg = [往前抬, 往外张, 手肘/膝盖]；head = [抬头, 转头]
+const SANTA_POSE = {
+  seat:  { lean: -0.04, arm: [[0.72, 0.12, 0.95], [0.72, 0.12, 0.95]], leg: [[0.95, 0.52, -1.2], [0.95, 0.52, -1.2]], head: [0.02, 0] },
+  stand: { lean: 0, arm: [[0.06, 0.2, 0.15], [-0.04, 0.2, 0.12]], leg: [[0, 0.03, 0], [0, 0.03, 0]], head: [0, 0] },
+  jump:  { lean: -0.1, arm: [[0.7, 1.9, 0.3], [0.6, 1.8, 0.3]], leg: [[0.9, 0.15, -1.4], [0.5, 0.15, -1.0]], head: [0.12, 0] },
+  reach: { lean: 0.34, arm: [[1.3, 0.14, 0.2], [1.3, 0.14, 0.2]], leg: [[0.28, 0.05, -0.42], [0.1, 0.05, -0.3]], head: [-0.15, 0] },
+  start: { lean: -0.22, arm: [[1.2, 0.7, 1.3], [1.2, 0.7, 1.3]], leg: [[0.15, 0.08, -0.2], [-0.1, 0.08, 0]], head: [0.15, 0] },
+  cheer: { lean: -0.08, arm: [[0.45, 2.35, 0.25], [0.55, 2.45, 0.2]], leg: [[0, 0.05, 0], [0, 0.05, 0]], head: [0.2, -0.25] },
 };
-const ST_PARTS = [
-  { name: 'armF1', bone: 3, seg: 0, col: RED, a: 0.55, cut: ['coat'], draw: g => taper(g, [[238, 218], [234, 234], [232, 248]], 15, 13) },
-  { name: 'armF2', bone: 3, seg: 1, col: RED, a: 0.55, cut: ['cuffF'], draw: g => taper(g, [[232, 246], [231, 256], [231, 264]], 13, 12) },
-  { name: 'cuffF', bone: 3, seg: 1, col: WHITE, a: 0.6, draw: g => ellipse(g, 231, 266, 8, 5) },
-  { name: 'mitF', bone: 3, seg: 1, col: '#f3c873', a: 0.55, cut: ['cuffF'], draw: g => circle(g, 231, 275, 7) },
-  { name: 'legF1', bone: 5, seg: 0, col: RED, a: 0.6, cut: ['coat', 'trim'], draw: g => taper(g, [[246, 282], [246, 298], [246, 312]], 16, 14) },
-  { name: 'legF2', bone: 5, seg: 1, col: RED, a: 0.6, cut: ['bootF'], draw: g => taper(g, [[246, 310], [246, 316], [246, 322]], 14, 13) },
-  { name: 'bootF', bone: 5, seg: 1, col: '#b98a5a', a: 0.5, draw: g => svg(g, 'M 236 318 L 256 318 C 263 320 266 328 264 338 L 236 338 Z') },
-  { name: 'coat', bone: 0, seg: 0, col: RED, a: 0.85, cut: ['trim', 'beard', 'armN1', 'armN2', 'cuffN', 'mitN'], hole: g => g.fillRect(220, 250, 84, 9), draw: g => svg(g,
-    'M 228 290 C 220 268 218 240 228 220 C 236 210 250 206 262 206 C 278 206 292 214 298 232 ' +
-    'C 304 250 302 272 294 290 C 274 296 248 296 228 290 Z') },
-  { name: 'buckle', bone: 0, seg: 0, col: '#ffd77a', a: 1, glint: 0, draw: g => { g.lineWidth = 2.6; g.strokeStyle = '#fff'; g.strokeRect(268, 248, 13, 12); } },
-  { name: 'trim', bone: 0, seg: 0, col: WHITE, a: 0.9, draw: g => svg(g, 'M 224 284 C 248 292 276 292 298 284 L 296 297 C 274 304 248 304 226 297 Z') },
-  { name: 'legN1', bone: 4, seg: 0, col: RED, a: 0.85, cut: ['trim'], draw: g => taper(g, [[270, 284], [271, 298], [272, 312]], 17, 15) },
-  { name: 'legN2', bone: 4, seg: 1, col: RED, a: 0.85, cut: ['bootN'], draw: g => taper(g, [[272, 310], [272, 316], [272, 322]], 15, 14) },
-  { name: 'bootN', bone: 4, seg: 1, col: '#c99a68', a: 0.6, draw: g => svg(g, 'M 262 318 L 284 318 C 292 320 296 328 293 338 L 262 338 Z') },
-  { name: 'face', bone: 1, seg: 0, col: '#ffd3b4', a: 0.75, cut: ['beard', 'brim', 'nose'], hole: g => circle(g, 277, 185, 2.2), draw: g => circle(g, 268, 189, 15.5) },
-  { name: 'beard', bone: 1, seg: 0, col: WHITE, a: 0.9, cut: ['nose'], draw: g => {
-    svg(g, 'M 251 191 C 247 211 256 228 270 232 C 285 228 291 211 289 193 C 280 201 260 201 251 191 Z');
-    ellipse(g, 279, 199, 10, 4.6, 0.15);
-  } },
-  { name: 'nose', bone: 1, seg: 0, col: '#ffb7a0', a: 0.85, draw: g => circle(g, 285, 193, 4.4) },
-  { name: 'hat', bone: 1, seg: 0, col: RED, a: 0.85, cut: ['brim', 'pompom'], draw: g => {
-    svg(g, 'M 251 179 C 251 159 265 149 281 153 C 291 157 295 167 292 179 Z');
-    svg(g, 'M 261 159 C 245 149 228 153 219 169 L 227 174 C 235 164 246 162 259 167 Z');
-  } },
-  { name: 'brim', bone: 1, seg: 0, col: WHITE, a: 0.9, draw: g => { g.beginPath(); g.roundRect(246, 174, 50, 13, 6.5); g.fill(); } },
-  { name: 'pompom', bone: 1, seg: 0, col: WHITE, a: 0.95, glint: 0.05, draw: g => circle(g, 219, 175, 7.5) },
-  { name: 'armN1', bone: 2, seg: 0, col: RED, a: 0.85, cut: ['beard'], draw: g => taper(g, [[282, 218], [287, 234], [290, 248]], 16, 14) },
-  { name: 'armN2', bone: 2, seg: 1, col: RED, a: 0.85, cut: ['cuffN'], draw: g => taper(g, [[290, 246], [292, 256], [293, 264]], 14, 13) },
-  { name: 'cuffN', bone: 2, seg: 1, col: WHITE, a: 0.9, draw: g => ellipse(g, 293, 266, 8, 5) },
-  { name: 'mitN', bone: 2, seg: 1, col: '#f3c873', a: 0.85, cut: ['cuffN'], draw: g => circle(g, 294, 275, 7.5) },
-];
-const stUniforms = rigUniforms(ST_RIG);
-// 站着的圣诞老人的姿势：arms 两只手（举高的角度、手肘），legs 两条腿
-function setStandPose(p) {
-  const A1 = stUniforms.uA1.value, A2 = stUniforms.uA2.value;
-  A1[0] = p.armN; A2[0] = p.elbN;
-  A1[1] = p.armF; A2[1] = p.elbF;
-  A1[2] = p.legN; A2[2] = p.kneeN;
-  A1[3] = p.legF; A2[3] = p.kneeF;
-  stUniforms.uHeadA.value = p.head || 0;
+function mixSanta(a, b, w) {
+  const L = (x, y) => x + (y - x) * w;
+  const L3 = (p, q) => p.map((v, i) => L(v, q[i]));
+  return { lean: L(a.lean, b.lean), arm: a.arm.map((v, i) => L3(v, b.arm[i])), leg: a.leg.map((v, i) => L3(v, b.leg[i])), head: L3(a.head, b.head) };
 }
-const ST_POSE = {   // 几个基本姿势，中间用插值过渡
-  stand: { armN: 0.08, elbN: 0.1, armF: -0.06, elbF: 0.1, legN: 0, kneeN: 0, legF: 0, kneeF: 0, head: 0 },
-  jump:  { armN: 2.3, elbN: -0.3, armF: 1.9, elbF: -0.2, legN: 0.75, kneeN: -1.3, legF: 0.35, kneeF: -0.9, head: 0.08 },
-  reach: { armN: 1.75, elbN: 0.35, armF: 1.6, elbF: 0.35, legN: 0.12, kneeN: -0.15, legF: -0.1, kneeF: 0, head: -0.1 },
-  cheer: { armN: 2.35, elbN: 0.3, armF: 3.55, elbF: -0.25, legN: 0.05, kneeN: 0, legF: -0.05, kneeF: 0, head: 0.18 },
-};
-const mixPose = (a, b, w) => Object.fromEntries(Object.keys(a).map(k => [k, a[k] + (b[k] - a[k]) * w]));
+function poseSanta(s, P) {
+  s.upper.rotation.z = -P.lean;
+  for (let i = 0; i < 2; i++) {
+    const sd = i === 0 ? 1 : -1;
+    s.arms[i].sh.rotation.set(-sd * P.arm[i][1], 0, P.arm[i][0]);
+    s.arms[i].el.rotation.z = P.arm[i][2];
+    s.legs[i].hip.rotation.set(-sd * P.leg[i][1], 0, P.leg[i][0]);
+    s.legs[i].knee.rotation.z = P.leg[i][2];
+  }
+  s.head.rotation.set(0, P.head[1], P.head[0]);
+}
 
-const SANTA_SEAT = new Set(['coat', 'trim', 'sLeg', 'boot', 'arm', 'reins']);   // 坐着的圣诞老人挡住鹿的那几块
-const figGeo = buildFigure(FIG_PARTS, SANTA_SEAT);
-const santa = new THREE.Points(figGeo, figMaterial(false));
-santa.frustumCulled = false;
-santa.visible = false;
-stage.add(santa);
-const santaM = new THREE.Points(figGeo, figMaterial(true));   // 倒影
-santaM.frustumCulled = false;
-santaM.visible = false;
-santaM.renderOrder = -2;
-mirror.add(santaM);
-const stGeo = buildFigure(ST_PARTS);   // 跳下来的那个圣诞老人
-const stSanta = new THREE.Points(stGeo, figMaterial(false, stUniforms));
-stSanta.frustumCulled = false;
-stSanta.visible = false;
-stage.add(stSanta);
-const stSantaM = new THREE.Points(stGeo, figMaterial(true, stUniforms));   // 他的倒影
-stSantaM.frustumCulled = false;
-stSantaM.visible = false;
-stSantaM.renderOrder = -2;
-mirror.add(stSantaM);
-let gallop = 0, flyW = 0, landed = false;
+// ---- 缰绳：一根有点下垂的软绳，两头每帧跟着鹿嘴和手走 ----
+function makeRope(r = 0.011, n = 24, m = 6) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 1) * (m + 1) * 3), 3));
+  const idx = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    const a = i * (m + 1) + j, b = a + m + 1;
+    idx.push(a, a + 1, b + 1, a, b + 1, b);
+  }
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, MAT.harness);
+  mesh.frustumCulled = false;
+  const A = V(0, 0, 0), Bv = V(0, 0, 0), T = V(0, 0, 0), S = V(0, 0, 0), Uv = V(0, 0, 0), p = V(0, 0, 0);
+  mesh.update = (a, b, sag, rr = r) => {
+    const pos = geo.attributes.position;
+    const mid = a.clone().add(b).multiplyScalar(0.5); mid.y -= sag;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      p.set(0, 0, 0).addScaledVector(a, u * u).addScaledVector(mid, 2 * u * t).addScaledVector(b, t * t);
+      T.set(0, 0, 0).addScaledVector(mid.clone().sub(a), 2 * u).addScaledVector(b.clone().sub(mid), 2 * t).normalize();
+      S.set(0, 1, 0).addScaledVector(T, -T.y);
+      if (S.lengthSq() < 1e-6) S.set(1, 0, 0);
+      S.normalize();
+      Uv.crossVectors(T, S);
+      for (let j = 0; j <= m; j++) {
+        const ang = (j / m) * Math.PI * 2;
+        A.copy(p).addScaledVector(S, Math.cos(ang) * rr).addScaledVector(Uv, Math.sin(ang) * rr);
+        pos.setXYZ(i * (m + 1) + j, A.x, A.y, A.z);
+      }
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+  };
+  return mesh;
+}
+
+// 地上的影子：一块中间深、边上透明的椭圆
+const shadowTex = canvasTex(128, 128, (g, s) => {
+  const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grd.addColorStop(0, 'rgba(0,0,0,0.75)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.35)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, s, s);
+});
+function makeShadow() {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 }));
+  m.position.y = 0.015;
+  m.renderOrder = 1;
+  stage.add(m);
+  return m;
+}
+
+// ---- 放进场景：主体 + 地面倒影（倒影用同一套姿势）----
+const deer = buildDeer(), deerM = buildDeer();
+const sant = buildSanta(), santM = buildSanta();
+stage.add(deer.root, sant.root);
+mirror.add(deerM.root, santM.root);
+for (const o of [deerM.root, santM.root]) o.traverse(m => (m.renderOrder = -2));
+const reins = [makeRope(), makeRope()];
+for (const r of reins) { stage.add(r); const rm = new THREE.Mesh(r.geometry, MAT.harness); rm.frustumCulled = false; rm.renderOrder = -2; mirror.add(rm); r.mirrorMesh = rm; }
+const deerShadow = makeShadow(), santaShadow = makeShadow();
+for (const o of [deer.root, deerM.root, sant.root, santM.root, ...reins, ...reins.map(r => r.mirrorMesh)]) o.visible = false;
+
+// ================= 圣诞老人和驯鹿的故事 =================
+let gallop = 0, flyW = 0, landed = false, deerYaw = -0.3, deerPitch = 0, lookYaw = 0, lookPitch = 0, deerOn = false;
 const onceDone = new Set();
 const once = (key, fn) => { if (!onceDone.has(key)) { onceDone.add(key); fn(); } };
 function puff(p, n, spread) {   // 一小团金色星尘
@@ -1096,115 +1345,79 @@ function puff(p, n, spread) {   // 一小团金色星尘
     spark(p.clone().add(V(rand(-0.2, 0.2), rand(-0.1, 0.2), 0)), V(Math.cos(a) * sp, rand(0.2, 1.0), Math.sin(a) * sp * 0.4), rand(0.5, 1.0), pick(GOLD_DUST), rand(0.035, 0.08), 1.5);
   }
 }
-
-function santaSpot() {   // 落地的位置：礼物左边
+function santaSpot() {   // 鹿落地的位置：礼物左边
   const k = portrait ? 0.72 : 1;
   return { k, p: V(portrait ? -2.2 : -3.3, 1.08 * k, 1.2) };
 }
-// 圣诞老人跳下鹿 → 掀开礼物盖子 → 吓一跳、举手欢呼 → 跳回鹿背
-function updateStandingSanta(t, deer, k) {
-  const seat = deer.clone().add(V(-0.098 * k, 0.851 * k, 0.05));   // 和坐在鹿背上的他对齐
-  const atGift = V(-0.56 - 0.53 * k, 1.03 * k + 0.02, 0.62);      // 礼物左前方，手刚好碰到盖子
-  const back = atGift.clone().add(V(-0.35 * k, 0, 0));
-  const H1 = T.hopOff + 0.75, B1 = T.hopBack + 0.85;
-  const on = t >= T.hopOff && t < B1;
-  // 坐着的他和缰绳：跳下去时消失，跳回来时出现
-  figUniforms.uSantaA.value = 1 - smooth((t - T.hopOff) / 0.12) + smooth((t - (B1 - 0.12)) / 0.12);
-  figUniforms.uReinsA.value = 1 - smooth((t - T.hopOff) / 0.3) + smooth((t - (B1 - 0.2)) / 0.3);
-  stSanta.visible = stSantaM.visible = on;
-  if (t >= T.hopOff) once('hopOff', () => puff(seat, 40, 1));
-  if (t >= H1) once('hopLand', () => puff(atGift.clone().setY(0.05), 30, 1.2));
-  if (t >= B1) once('hopBackLand', () => puff(seat, 50, 1));
-  if (!on) return;
-  let pos, pose, flip = 1, sx = 1, sy = 1, lean = 0, fade = 1;
-  if (t < H1) {   // 从鹿背上跳下来（抛物线）
-    const u = (t - T.hopOff) / (H1 - T.hopOff);
-    pos = seat.clone().lerp(atGift, u);
-    pos.y += 4 * u * (1 - u) * 0.9;
-    pose = mixPose(ST_POSE.jump, ST_POSE.stand, smooth((u - 0.75) / 0.25));
-    fade = smooth(u / 0.15);
-  } else if (t < T.open) {   // 站在礼物旁边，伸手掀盖子
-    pos = atGift.clone();
-    const sq = (t - H1) / 0.22;   // 落地时压扁一下
-    if (sq < 1) { sy = 1 - 0.12 * Math.sin(sq * Math.PI); sx = 1 + 0.06 * Math.sin(sq * Math.PI); }
-    const r = smooth((t - (T.open - 0.95)) / 0.3);
-    pose = mixPose(ST_POSE.stand, ST_POSE.reach, r);
-    if (r > 0.9) { pose.armN += Math.sin(t * 34) * 0.06; pose.armF += Math.sin(t * 31) * 0.06; }   // 跟着盖子一起抖
-  } else if (t < T.hopBack) {   // 盖子飞走：吓得往后跳一小步，然后举手欢呼
-    const u = clamp01((t - T.open) / 0.35);
-    pos = atGift.clone().lerp(back, smooth(u));
-    pos.y += Math.sin(u * Math.PI) * 0.22;
-    lean = 0.14 * Math.sin(Math.min(1, u * 1.5) * Math.PI / 2) * (1 - smooth((t - T.open - 0.6) / 0.4));
-    pose = mixPose(ST_POSE.reach, ST_POSE.cheer, smooth((t - T.open - 0.15) / 0.3));
-    const joy = (t - (T.open + 0.8)) / 0.3;   // 开心地跳一下
-    if (joy > 0 && joy < 1) pos.y += Math.sin(joy * Math.PI) * 0.18;
-  } else {   // 转身跳回鹿背
-    const u = (t - T.hopBack) / (B1 - T.hopBack);
-    pos = back.clone().lerp(seat, u);
-    pos.y += 4 * u * (1 - u) * 1.1;
-    pose = mixPose(ST_POSE.cheer, ST_POSE.jump, smooth(u / 0.3));
-    flip = -1;
-    fade = 1 - smooth((u - 0.86) / 0.14);
-  }
-  setStandPose(pose);
-  stUniforms.uScale.value = k;
-  stUniforms.uFade.value = fade;
-  pos.y += (sy - 1) * 1.03 * k;   // 压扁时脚还踩在地上
-  for (const o of [stSanta, stSantaM]) {
-    o.position.copy(pos);
-    o.scale.set(flip * sx * k, sy * k, k);
-    o.rotation.z = lean;
-  }
-}
+const yawQ = y => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, y, 0));
+const angTo = (from, to) => { let d = (to - from) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+const local = obj => stage.worldToLocal(obj.getWorldPosition(V(0, 0, 0)));
 
 function updateSanta(t, dt) {
   const { k, p: land } = santaSpot();
-  santa.scale.setScalar(k);
-  figUniforms.uScale.value = k;
-  figUniforms.uFade.value = 1;
-  santa.visible = santaM.visible = t >= T.santa;
-  if (!santa.visible) return;
-  let pos, flying, tilt = 0;
-  if (t < T.santaLand) {   // 飞过来
+  const show = t >= T.santa && t < T.leave + 2.8;
+  for (const o of [deer.root, deerM.root, sant.root, santM.root, ...reins, ...reins.map(r => r.mirrorMesh)]) o.visible = show;
+  deerShadow.visible = santaShadow.visible = show;
+  if (!show) return;
+
+  // ---- 鹿：飞过来 → 站在礼物旁边等 → 飞走 ----
+  let pos, flying, yawT = -0.3, pitchT = 0, dir = null;
+  if (t < T.santaLand) {
     const path = portrait   // 竖屏从左上角飞下来，横屏从左边远处飞过来
       ? new THREE.CatmullRomCurve3([V(-7.5, 11, -3), V(-4.8, 7.2, -1), V(-3.5, 3.8, 0.6), land.clone().add(V(-0.5, 0.6, 0)), land])
       : new THREE.CatmullRomCurve3([V(-15, 6.0, -3), V(-9, 5.4, -1), V(-5.6, 3.4, 0.6), land.clone().add(V(-0.6, 0.6, 0)), land]);
     const s = clamp01((t - T.santa) / (T.santaLand - T.santa));
-    pos = path.getPointAt(1 - Math.pow(1 - s, 1.6));
-    tilt = -0.18 * (1 - s);
+    const u = 1 - Math.pow(1 - s, 1.6);
+    pos = path.getPointAt(u);
+    if (s < 0.97) dir = path.getPointAt(Math.min(1, u + 0.02)).sub(pos);
     flying = s < 0.97;
-  } else if (t < T.leave) {   // 鹿站在礼物旁边，等圣诞老人拆完礼物回来
+  } else if (t < T.leave) {   // 站着等圣诞老人拆完礼物回来
     pos = land.clone();
-    pos.y += Math.sin(uClock.value * 2) * 0.02;
     flying = false;
-  } else {   // 飞走：越过圣诞树，往右上方的天空越飞越远
+  } else {   // 飞走：越过礼物，往右上方的天空越飞越远
     const s = clamp01((t - T.leave) / 2.8);
     const path = new THREE.CatmullRomCurve3([land, land.clone().add(V(1.6, 2.6, -0.2)), V(3, 8.8, -5), V(10, 14, -20)]);
-    pos = path.getPointAt(smooth(s) * 0.7 + s * 0.3);
-    tilt = 0.25 * Math.sin(Math.min(1, s * 2) * Math.PI / 2);
+    const u = smooth(s) * 0.7 + s * 0.3;
+    pos = path.getPointAt(u);
+    dir = path.getPointAt(Math.min(1, u + 0.02)).sub(pos);
     flying = true;
-    figUniforms.uFade.value = 1 - smooth((s - 0.75) / 0.25);
-    if (s >= 1) santa.visible = santaM.visible = false;
+    if (s > 0.93) once('vanish', () => puff(pos.clone(), 60, 1.6));   // 最后化成一团星尘
+    if (s > 0.95) { for (const o of [deer.root, deerM.root, sant.root, santM.root, ...reins, ...reins.map(r => r.mirrorMesh)]) o.visible = false; }
   }
-  // 腿：飞的时候跑，落地后慢慢站好
+  if (dir && dir.lengthSq() > 1e-6) {
+    yawT = Math.atan2(-dir.z, dir.x);
+    pitchT = Math.max(-0.35, Math.min(0.35, Math.atan2(dir.y, Math.hypot(dir.x, dir.z)) * 0.7));
+  }
+  if (!deerOn) { deerOn = true; deerYaw = yawT; deerPitch = pitchT; }
+  deerYaw += angTo(deerYaw, yawT) * Math.min(1, dt * 4);
+  deerPitch += (pitchT - deerPitch) * Math.min(1, dt * 4);
   flyW += ((flying ? 1 : 0) - flyW) * Math.min(1, dt * 5);
   gallop += dt * Math.PI * 2 * 1.6 * (0.3 + 0.7 * flyW);
-  setPose(gallop, flyW, -0.07);
-  santa.position.copy(pos);
-  santa.rotation.z = tilt;
-  santaM.position.copy(pos);
-  santaM.rotation.z = tilt;
-  santaM.scale.setScalar(k);
-  // 金色星尘：从鹿的身后和蹄子下面撒出来
-  if (flying && santa.visible) {
-    const c = Math.cos(tilt), sn = Math.sin(tilt);
-    const at = (ax, ay) => { const [x, y] = figXY(ax, ay); return V(pos.x + (c * x - sn * y) * k, pos.y + (sn * x + c * y) * k, pos.z); };
+  // 站着的时候看哪里：先看礼物，盖子飞走后抬头看光环
+  const lookT = t < T.hopOff ? [-0.25, -0.05] : t < T.open ? [-0.45, -0.12] : [-0.2, 0.35];
+  lookYaw += (lookT[0] - lookYaw) * Math.min(1, dt * 3);
+  lookPitch += (lookT[1] - lookPitch) * Math.min(1, dt * 3);
+  const DP = deerPose(gallop, flyW, [lookYaw, lookPitch], uClock.value);
+  for (const d of [deer, deerM]) {
+    poseDeer(d, DP);
+    d.root.position.copy(pos);
+    d.root.rotation.set(0, deerYaw, deerPitch, 'YZX');
+    d.root.scale.setScalar(k);
+  }
+  const groundH = Math.max(0, pos.y - 1.08 * k);
+  deerShadow.position.set(pos.x, 0.015, pos.z);
+  deerShadow.rotation.y = deerYaw;
+  deerShadow.scale.set(1.9 * k * (1 + groundH * 0.25), 1, 0.7 * k * (1 + groundH * 0.25));
+  deerShadow.material.opacity = 0.75 * Math.exp(-groundH * 1.3);
+
+  // 飞的时候，蹄子下面和身后撒金色星尘
+  deer.root.updateMatrixWorld(true);
+  if (flying && deer.root.visible) {
     for (let i = 0; i < 3; i++) {
-      const from = Math.random() < 0.5 ? at(rand(130, 200), rand(150, 220)) : at(rand(150, 330), rand(300, 335));
+      const from = Math.random() < 0.7 ? local(pick(deer.legs).hoof) : local(deer.tailTip);
       spark(from, V(rand(-0.9, -0.3), rand(-0.3, 0.2), rand(-0.2, 0.2)), rand(1.2, 2.2), pick(GOLD_DUST), rand(0.04, 0.11), 0.25);
     }
   }
-  updateStandingSanta(t, pos, k);
   // 落地那一下，蹄子下面溅起一圈金光
   if (!landed && t >= T.santaLand) {
     landed = true;
@@ -1213,83 +1426,295 @@ function updateSanta(t, dt) {
       spark(V(land.x + rand(-1, 1) * k, 0.05, land.z + rand(-0.3, 0.3)), V(Math.cos(a) * sp, rand(0.3, 1.4), Math.sin(a) * sp * 0.4), rand(0.6, 1.1), pick(GOLD_DUST), rand(0.04, 0.09), 2.5);
     }
   }
+
+  // ---- 圣诞老人：坐在鹿背上 → 跳下来拆礼物 → 吓一跳、欢呼 → 跳回鹿背 ----
+  const seatQ = deer.body.getWorldQuaternion(new THREE.Quaternion());
+  const seatRoot = local(deer.seat).sub(V(0, 0.6 * k, 0).applyQuaternion(seatQ));   // 坐着时他的脚底（根）在哪
+  const atGift = V(-0.58 - 0.5 * k, 0, 0.5);       // 礼物左前方，手刚好碰到盖子
+  const back = atGift.clone().add(V(-0.35 * k, 0, 0));
+  const H1 = T.hopOff + 0.75, B1 = T.hopBack + 0.85;
+  const faceGift = -0.25;
+  let rp, rq, P, sy = 1, seated = false;
+  if (t < T.hopOff || t >= B1) {   // 坐着
+    rp = seatRoot; rq = seatQ; seated = true;
+    P = mixSanta(SANTA_POSE.seat, SANTA_POSE.seat, 0);
+    const jig = 0.06 * Math.sin(gallop) * flyW;   // 拉着缰绳跟着鹿一起颠
+    P.arm[0][0] += jig; P.arm[1][0] += jig;
+    P.head[1] = -0.25 * (1 - flyW);                 // 停下来时转头看看镜头
+    if (t >= B1) { const w = 1 - smooth((t - B1) / 0.4); P = mixSanta(P, SANTA_POSE.cheer, w * 0.6); }
+  } else if (t < H1) {   // 从鹿背上跳下来（抛物线）
+    const u = (t - T.hopOff) / (H1 - T.hopOff);
+    rp = seatRoot.clone().lerp(atGift, u);
+    rp.y += 4 * u * (1 - u) * 0.9 * k;
+    rq = seatQ.clone().slerp(yawQ(faceGift), smooth(u / 0.6));
+    P = u < 0.3 ? mixSanta(SANTA_POSE.seat, SANTA_POSE.jump, smooth(u / 0.3)) : mixSanta(SANTA_POSE.jump, SANTA_POSE.stand, smooth((u - 0.7) / 0.3));
+  } else if (t < T.open) {   // 站在礼物旁边，伸手掀盖子
+    rp = atGift.clone(); rq = yawQ(faceGift);
+    const sq = (t - H1) / 0.22;   // 落地时压扁一下
+    if (sq < 1) sy = 1 - 0.1 * Math.sin(sq * Math.PI);
+    const r = smooth((t - (T.open - 0.95)) / 0.3);
+    P = mixSanta(SANTA_POSE.stand, SANTA_POSE.reach, r);
+    P.head[1] = -0.35 * (1 - r);   // 先回头看一眼镜头
+    if (r > 0.9) { P.arm[0][0] += Math.sin(t * 34) * 0.06; P.arm[1][0] += Math.sin(t * 31) * 0.06; }   // 跟着盖子一起抖
+  } else if (t < T.hopBack) {   // 盖子飞走：吓得往后跳一小步，然后举手欢呼
+    const u = clamp01((t - T.open) / 0.35);
+    rp = atGift.clone().lerp(back, smooth(u));
+    rp.y += Math.sin(u * Math.PI) * 0.2 * k;
+    rq = yawQ(faceGift - 0.25 * smooth((t - T.open - 0.5) / 0.5));
+    P = t < T.open + 0.45 ? mixSanta(SANTA_POSE.reach, SANTA_POSE.start, smooth((t - T.open) / 0.2))
+      : mixSanta(SANTA_POSE.start, SANTA_POSE.cheer, smooth((t - T.open - 0.45) / 0.3));
+    const joy = (t - (T.open + 0.85)) / 0.3;   // 开心地跳一下
+    if (joy > 0 && joy < 1) rp.y += Math.sin(joy * Math.PI) * 0.16 * k;
+  } else {   // 转身跳回鹿背
+    const u = (t - T.hopBack) / (B1 - T.hopBack);
+    rp = back.clone().lerp(seatRoot, u);
+    rp.y += 4 * u * (1 - u) * 1.1 * k;
+    const turn = -Math.PI + 0.3;   // 先转身面向鹿（会经过面朝镜头），在空中再转回来坐好
+    const yaw = u < 0.3 ? faceGift - 0.25 + (turn - faceGift + 0.25) * smooth(u / 0.3) : turn + angTo(turn, deerYaw) * smooth((u - 0.4) / 0.5);
+    rq = yawQ(yaw).slerp(seatQ, smooth((u - 0.85) / 0.15));
+    P = u < 0.3 ? mixSanta(SANTA_POSE.cheer, SANTA_POSE.jump, smooth(u / 0.3)) : mixSanta(SANTA_POSE.jump, SANTA_POSE.seat, smooth((u - 0.6) / 0.4));
+  }
+  for (const s of [sant, santM]) {
+    poseSanta(s, P);
+    s.root.position.copy(rp);
+    s.root.quaternion.copy(rq);
+    s.root.scale.set(k, k * sy, k);
+  }
+  if (t >= T.hopOff) once('hopOff', () => puff(local(deer.seat), 40, 1));
+  if (t >= H1) once('hopLand', () => puff(atGift.clone().setY(0.05), 30, 1.2));
+  if (t >= B1) once('hopBackLand', () => puff(local(deer.seat), 50, 1));
+  const sh = seated ? 99 : Math.max(0, rp.y);
+  santaShadow.position.set(rp.x + 0.03 * k, 0.016, rp.z);
+  santaShadow.scale.set(0.6 * k * (1 + sh * 0.4), 1, 0.45 * k * (1 + sh * 0.4));
+  santaShadow.material.opacity = seated ? 0 : 0.7 * Math.exp(-sh * 2.5);
+
+  // ---- 缰绳：坐着时握在手里，跳下去后搭在鹿背上 ----
+  sant.root.updateMatrixWorld(true);
+  for (let i = 0; i < 2; i++) {
+    const a = local(deer.bit[i]);
+    const b = seated ? local(sant.arms[i].hand) : local(deer.horn[i]);
+    reins[i].update(a, b, (seated ? 0.07 : 0.12) * k, 0.011 * k);
+  }
 }
 
-// ================= 7. 从礼物里炸出来的粒子圣诞树 =================
-const tree = new THREE.Group();
-stage.add(tree);
-const uForm = { value: 0 };     // 0 = 还在礼物里，1 = 长成树
-const uBright = { value: 1 };
-const TREE_COLORS = [rgb('#e3e9f5'), rgb('#b4c3e0'), rgb('#7d8fb8'), rgb('#f4e7cf')];   // 银白、冷银、灰蓝（暗部）、香槟白
-function treeColor() {
-  const r = Math.random();
-  return r < 0.4 ? TREE_COLORS[0] : r < 0.7 ? TREE_COLORS[1] : r < 0.9 ? TREE_COLORS[2] : TREE_COLORS[3];
-}
-const BULB_COLORS = [rgb('#ffc24a'), rgb('#ffc24a'), rgb('#ff3b55'), rgb('#2fe3c0')];
+
+// ================= 7. 星河圣诞树：光环从礼物里升起 → 塌下来铺成星河 → 金色光柱 → 白色光丝织成树 =================
+// 同一批光点有两个位置：开头在光环上，后面在星河（地面）上，用 uMorph 在两者之间过渡
+const uMorph = { value: 0 };    // 0 = 光环，1 = 星河
+const uRingsA = { value: 0 };   // 整体亮度
+const uSpin = { value: 0 };     // 光环转动的角度
+const uDiscRot = { value: 0 };  // 星河转动的角度
+const uRim = { value: 0 };      // 星河里那一圈白光有多亮
+const uEmerge = { value: 0 };   // 0 = 还在礼物里，1 = 光环完全升起来
 {
-  const pos = [], jit = [], col = [], size = [], rnd = [], glint = [];   // 新：glint 数组
-  const add = (p, c, s, g = 0) => {                                       // 新：第四个参数 g，默认 0
-    pos.push(...p); jit.push(rand(-1, 1), rand(-1, 1), rand(-1, 1)); col.push(...c);
-    size.push(s); rnd.push(Math.random()); glint.push(g);                 // 新：glint.push(g)
-  };
-  // 树身：越往下越宽，一层一层像树枝，大部分粒子贴着表面
-  for (let i = 0; i < 14000; i++) {
-    const y = TREE_H * (1 - Math.sqrt(Math.random()));
-    const tier = 0.86 + 0.14 * (1 - ((y * 0.9) % 1));
-    const edge = Math.pow(Math.random(), 0.3);
-    const r = TREE_R * (1 - y / TREE_H) * tier * edge * rand(0.97, 1.05);
+  const pos = [], jit = [], ring = [], ang = [], col = [], size = [], rnd = [], rim = [], glint = [];
+  const BLUE = ['#3f8fe0', '#6fb8ff', '#2f63b8', '#9fd2ff'].map(rgb);
+  const GOLD = ['#e8b75c', '#ffd98c', '#c08a3c', '#fff0c8'].map(rgb);
+  const N = 26000;
+  for (let i = 0; i < N; i++) {
+    // ---- 星河上的位置 ----
     const a = Math.random() * Math.PI * 2;
+    let r, c, s, isRim = 0;
     const roll = Math.random();
-    let c, s, g = 0;                                                                     // 新：多一个 g
-    if (roll < 0.008) { c = pick(BULB_COLORS); s = rand(0.3, 0.42); }                   // 彩灯
-    else if (roll < 0.011) { c = rgb('#ffffff'); s = rand(0.4, 0.6); g = 1; }           // 新：十字星，大约 40 颗
-    else if (roll < 0.04) { c = rgb('#ffffff'); s = rand(0.12, 0.2); }                  // 白色闪点
-    else { c = treeColor().map(v => v * (0.25 + 0.75 * edge)); s = rand(0.05, 0.1); }  // 树身：里面暗、外面亮
-    add([Math.cos(a) * r, y, Math.sin(a) * r], c, s, g);                                // 新：把 g 传进去
-  }
-  // 两条光带绕着树往上
-  for (let s = 0; s < 2; s++) {
-    for (let i = 0; i < 1100; i++) {
-      const t = i / 1100;
-      const y = 0.3 + t * (TREE_H - 0.7);
-      const a = t * Math.PI * 2 * 3.5 + s * Math.PI;
-      const r = TREE_R * (1 - y / TREE_H) * 1.05 + 0.06;
-      add([Math.cos(a) * r + rand(-0.04, 0.04), y + rand(-0.04, 0.04), Math.sin(a) * r + rand(-0.04, 0.04)], rgb('#cfe0ff'), rand(0.06, 0.1));
+    if (roll < 0.13) {                                   // 一圈亮白的光
+      r = 4.9 + Math.abs(rand(-1, 1) * rand(0, 1)) * 0.9 * (Math.random() < 0.5 ? -1 : 1);
+      c = Math.random() < 0.7 ? [1, 0.97, 0.92] : rgb('#cfe6ff');
+      s = rand(0.05, 0.1); isRim = 1;
+    } else {
+      r = 0.25 + (DISC_R - 0.25) * Math.pow(Math.random(), 0.8);
+      // 两条金色的旋臂，其余是蓝色
+      const arm = Math.sin(2 * a - 2.8 * Math.log(r + 0.6));
+      const goldP = r < 4.8 ? smooth((arm - 0.1) / 0.5) : 0.45;
+      c = Math.random() < goldP ? pick(GOLD) : pick(BLUE);
+      const dim = r < 4.8 ? 1 : 0.55 + 0.45 * Math.random();
+      c = c.map(v => v * dim);
+      s = rand(0.04, 0.085) * (Math.random() < 0.03 ? 2 : 1);
     }
+    pos.push(Math.cos(a) * r, rand(-0.05, 0.05) + (r < 1.2 ? rand(0, 0.15) : 0), Math.sin(a) * r);
+    col.push(...c); size.push(s); rim.push(isRim);
+    // ---- 开头在哪一道光环上（3 = 中间的光核） ----
+    ring.push(i % 11 === 0 ? 3 : i % 3);
+    ang.push(Math.random() * Math.PI * 2);
+    jit.push(rand(-1, 1), rand(-1, 1), rand(-1, 1));
+    rnd.push(Math.random());
+    glint.push(Math.random() < 0.006 ? 1 : 0);
   }
-  tree.add(makePoints(geometry({
-    position: [pos, 3], aJit: [jit, 3], aColor: [col, 3], aSize: [size, 1], aRand: [rnd, 1], aGlint: [glint, 1]
+  stage.add(makePoints(geometry({
+    position: [pos, 3], aJit: [jit, 3], aRing: [ring, 1], aAng: [ang, 1], aColor: [col, 3],
+    aSize: [size, 1], aRand: [rnd, 1], aRim: [rim, 1], aGlint: [glint, 1],
   }), `
-    attribute vec3 aJit; attribute vec3 aColor; attribute float aSize; attribute float aRand; attribute float aGlint;
-    uniform float uClock, uPx, uForm, uBright, uMirror;
+    attribute vec3 aJit; attribute float aRing; attribute float aAng; attribute vec3 aColor;
+    attribute float aSize; attribute float aRand; attribute float aRim; attribute float aGlint;
+    uniform float uClock, uPx, uMorph, uRingsA, uSpin, uDiscRot, uRim, uEmerge;
     varying vec3 vColor; varying float vA; varying float vGlint;
+    mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
+    mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
     void main() {
-      // 每个粒子出发时间不同；路线：礼物盒口 → 往上往外炸开 → 落到树上的位置
-      float f = clamp(uForm * 1.7 - aRand * 0.7, 0.0, 1.0);
-      float e = 1.0 - pow(1.0 - f, 3.0);
-      vec3 start = vec3(aJit.x * 0.3, 0.95, aJit.z * 0.3);
-      vec3 ctrl = vec3(position.x * 2.4 + aJit.x * 2.0, position.y + 3.5 + aRand * 3.0, position.z * 2.4 + aJit.z * 2.0);
-      vec3 p = mix(mix(start, ctrl, e), mix(ctrl, position, e), e);
+      float f = clamp(uMorph * 1.7 - aRand * 0.7, 0.0, 1.0);
+      float e = f * f * (3.0 - 2.0 * f);
+      float lay = smoothstep(0.0, 0.55, uMorph);          // 光环慢慢放平、落到地面
+      float cy = mix(${CORE_Y.toFixed(2)}, 0.05, lay);
+      vec3 rp;
+      if (aRing < 2.5) {
+        float a = aAng + uSpin * (1.0 + aRing * 0.2);
+        vec3 c = vec3(cos(a), 0.0, sin(a)) * (${RING_R.toFixed(2)} + aJit.x * 0.1 + lay * 0.5) + aJit * vec3(0.03, 0.06, 0.03);
+        float yaw = aRing * 2.0944 + uSpin * 0.12;
+        rp = rotY(yaw) * rotX(1.15 * (1.0 - lay)) * c;
+      } else {
+        vec3 c = aJit * 0.5 * (0.6 + 0.4 * sin(uClock * 2.0 + aRand * 20.0));   // 中间一团光核
+        rp = rotY(uSpin * 0.5) * c;
+      }
+      rp = rp * uEmerge;                                    // 从礼物口一点点长大
+      rp.y += mix(${GIFT_Y.toFixed(2)}, cy, uEmerge);
+      vec3 dp = rotY(uDiscRot + (1.0 - e) * 2.6) * position;   // 星河一直慢慢转
+      dp.y += 0.06;                                          // 稍微浮在地面上
+      vec3 p = mix(rp, dp, e);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
-      float tw = 0.6 + 0.4 * sin(uClock * (1.2 + aRand * 3.5) + aRand * 50.0);
+      float tw = 0.6 + 0.4 * sin(uClock * (1.0 + aRand * 3.0) + aRand * 60.0);
+      float r = length(position.xz);
+      vec3 ringCol = mix(vec3(1.0, 0.86, 0.6), vec3(1.0, 0.97, 0.9), aRand);
+      vColor = mix(ringCol, aColor, e);
+      vGlint = aGlint * (1.0 - e);
+      float discA = mix(0.62, 0.45 + uRim * 0.8, aRim) * (1.0 - smoothstep(DISC_EDGE, ${DISC_R.toFixed(2)}, r));
+      vA = uRingsA * mix(tw * (aRing > 2.5 ? 0.25 : 0.38) * uEmerge * uEmerge, tw * discA, e);   // 刚冒出来时挤在一起，先暗一点
+      float sz = aSize * mix(aGlint > 0.5 ? 6.0 : 0.9, 1.0, e);
+      gl_PointSize = min(uPx * sz / -mv.z, 90.0);
+    }`.replace('DISC_EDGE', (DISC_R * 0.62).toFixed(2)), { uMorph, uRingsA, uSpin, uDiscRot, uRim, uEmerge }, GLINT_FRAG));
+}
+
+// ---- 金色光柱：从星河中间升起来，最后变成树心的暖光 ----
+const treeGroup = new THREE.Group();   // 树（金色光柱 + 白色光丝 + 彩色小星星）一起慢慢转
+stage.add(treeGroup);
+const uGrow = { value: 0 };
+const uGoldA = { value: 1 };
+{
+  const pos = [], col = [], size = [], rnd = [];
+  for (let i = 0; i < 7000; i++) {
+    const h = 1 - Math.sqrt(Math.random());               // 下面多、上面少
+    const y = TREE_H * 0.98 * h;
+    const r = TREE_R * 0.5 * Math.pow(1 - h, 1.4) * Math.sqrt(Math.random()) + rand(0, 0.06);
+    const a = Math.random() * Math.PI * 2;
+    pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+    col.push(...pick([rgb('#ffcf73'), rgb('#ffe3a3'), rgb('#e8a848'), rgb('#fff3d6')]));
+    size.push(rand(0.04, 0.08));
+    rnd.push(Math.random());
+  }
+  treeGroup.add(makePoints(geometry({ position: [pos, 3], aColor: [col, 3], aSize: [size, 1], aRand: [rnd, 1] }), `
+    attribute vec3 aColor; attribute float aSize; attribute float aRand;
+    uniform float uClock, uPx, uGrow, uGoldA, uMirror;
+    varying vec3 vColor; varying float vA;
+    void main() {
+      float h = position.y / ${TREE_H.toFixed(1)};
+      float f = clamp(uGrow * 1.6 - h * 0.45 - aRand * 0.15, 0.0, 1.0);
+      float e = 1.0 - pow(1.0 - f, 3.0);
+      // 从中心一边旋转一边往上冒
+      float a = (1.0 - e) * 3.0;
+      float c = cos(a), s = sin(a);
+      vec3 q = vec3(position.x * c - position.z * s, position.y, position.x * s + position.z * c);
+      vec3 p = mix(vec3(q.x * 0.2, 0.0, q.z * 0.2), q, e);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float tw = 0.6 + 0.4 * sin(uClock * (1.5 + aRand * 3.0) + aRand * 40.0);
+      vColor = aColor;
+      vA = 0.5 * tw * uGoldA * smoothstep(0.0, 0.08, f);${MIRROR_FADE('0.3', '0.55')}
+      gl_PointSize = min(uPx * aSize / -mv.z, 60.0);
+    }`, { uGrow, uGoldA }));
+}
+
+// ---- 白色光丝织成的圣诞树 ----
+// 一层一层的“裙摆”：每层有很多根弯弯的光丝，从树心往外、往下垂；开头它们在上面绕成一个大旋涡
+const uWeave = { value: 0 };    // 0 = 还在旋涡里，1 = 织好了
+const uTreeA = { value: 0 };
+const uTreeB = { value: 1 };    // 织好那一下闪一下
+const GLINT_COLORS = ['#ffa6d9', '#ff8fc8', '#9ff0ff', '#7fd8ff', '#ffd77a', '#ffffff', '#d8b8ff'].map(rgb);
+{
+  const pos = [], col = [], size = [], rnd = [], glint = [];
+  const add = (x, y, z, c, s, g = 0) => { pos.push(x, y, z); col.push(...c); size.push(s); rnd.push(Math.random()); glint.push(g); };
+  const silver = () => pick([[1, 1, 1], [0.92, 0.94, 1], [0.85, 0.88, 1], [1, 0.95, 0.92], [0.9, 0.86, 1]]);
+  const TIERS = 15;
+  for (let i = 0; i < TIERS; i++) {
+    const k = i / (TIERS - 1);
+    const yT = 0.3 + (TREE_H - 1.1) * k;                        // 这一层裙摆的高度
+    const R = TREE_R * (1 - yT / TREE_H) + 0.18;                // 这一层的半径
+    const strands = Math.round(7 + R * 5);
+    const off = Math.random() * Math.PI * 2;
+    const n = Math.round(R * 520 + 160);
+    for (let j = 0; j < n; j++) {
+      const sIdx = Math.floor(Math.random() * strands);
+      const t = Math.pow(Math.random(), 0.55);                  // 越往外越密，边上更亮
+      const a = off + (sIdx / strands) * Math.PI * 2 + 0.7 * t + rand(-0.015, 0.015);
+      const r = R * (0.1 + 0.9 * t);
+      const y = yT + 0.4 * (1 - t) - 0.12 * t * t + rand(-0.025, 0.025);
+      const b = 0.15 + 0.85 * Math.pow(t, 1.5);
+      add(Math.cos(a) * r, y, Math.sin(a) * r, silver().map(v => v * b), rand(0.035, 0.07) * (Math.random() < 0.04 ? 2.2 : 1));
+    }
+    // 裙摆的边：一段一段往下垂的弧线
+    const m = strands;
+    for (let j = 0; j < R * 260; j++) {
+      const a = Math.random() * Math.PI * 2;
+      const sag = Math.abs(Math.sin((a - off) * m / 2));
+      const r = R * rand(0.97, 1.03);
+      add(Math.cos(a + 0.7) * r, yT - 0.1 - 0.2 * sag + rand(-0.025, 0.025), Math.sin(a + 0.7) * r, silver(), rand(0.04, 0.075));
+    }
+    // 彩色的十字小星星（粉、青、金、白、淡紫），挂在裙摆边上
+    for (let j = 0; j < 2 + R * 4; j++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = R * rand(0.75, 1.02);
+      add(Math.cos(a) * r, yT - 0.05 + rand(-0.1, 0.15), Math.sin(a) * r, pick(GLINT_COLORS), rand(0.24, 0.42), 1);
+    }
+  }
+  // 树尖：一小团亮白的光丝
+  for (let j = 0; j < 900; j++) {
+    const t = Math.random();
+    const a = Math.random() * Math.PI * 2 + t * 5;
+    const r = 0.35 * (1 - t) * Math.sqrt(Math.random());
+    add(Math.cos(a) * r, TREE_H - 1.0 + t * 1.0, Math.sin(a) * r, [1, 1, 1], rand(0.04, 0.08));
+  }
+  // 树里面一些淡淡的光尘
+  for (let j = 0; j < 3500; j++) {
+    const h = 1 - Math.sqrt(Math.random());
+    const y = TREE_H * 0.95 * h;
+    const r = TREE_R * (1 - h) * Math.sqrt(Math.random());
+    const a = Math.random() * Math.PI * 2;
+    add(Math.cos(a) * r, y, Math.sin(a) * r, silver().map(v => v * 0.45), rand(0.03, 0.06));
+  }
+  treeGroup.add(makePoints(geometry({ position: [pos, 3], aColor: [col, 3], aSize: [size, 1], aRand: [rnd, 1], aGlint: [glint, 1] }), `
+    attribute vec3 aColor; attribute float aSize; attribute float aRand; attribute float aGlint;
+    uniform float uClock, uPx, uWeave, uTreeA, uTreeB, uMirror;
+    varying vec3 vColor; varying float vA; varying float vGlint;
+    void main() {
+      float h = position.y / ${TREE_H.toFixed(1)};
+      float f = clamp(uWeave * 1.7 - h * 0.55 - aRand * 0.15, 0.0, 1.0);
+      float e = 1.0 - pow(1.0 - f, 3.0);
+      float r = length(position.xz);
+      float a = atan(position.z, position.x);
+      // 开头：在上面绕成一个又宽又扁的大旋涡
+      float rs = r * 2.3 + 1.0 + aRand * 0.3;
+      float q = clamp(rs / 10.5, 0.0, 1.0);
+      float ys = 0.8 + 4.6 * (1.0 - q * q) + h * 0.5;
+      float rr = mix(rs, r, e);
+      float yy = mix(ys, position.y, e);
+      float aa = a + (1.0 - e) * (4.5 + uClock * 1.3);
+      vec3 p = vec3(cos(aa) * rr, yy, sin(aa) * rr);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float tw = 0.65 + 0.35 * sin(uClock * (1.2 + aRand * 3.5) + aRand * 50.0);
       vColor = aColor;
       vGlint = aGlint;
-      vA = mix(tw, pow(tw, 4.0) * 1.3, aGlint) * uBright * smoothstep(0.0, 0.04, f) * 0.8;${MIRROR_FADE('0.3', '0.55')}
-      gl_PointSize = uPx * aSize / -mv.z;
-    }`, { uForm, uBright }, GLINT_FRAG));
+      float gl = pow(0.5 + 0.5 * sin(uClock * (1.0 + aRand * 2.0) + aRand * 70.0), 3.0);   // 彩色星星一闪一闪
+      vA = uTreeA * uTreeB * mix(0.42 * tw, (0.35 + 0.9 * gl) * e, aGlint) * mix(0.6, 1.0, e);${MIRROR_FADE('0.3', '0.55')}
+      gl_PointSize = min(uPx * aSize * mix(1.0, 0.8 + 0.5 * gl, aGlint) / -mv.z, 90.0);
+    }`, { uWeave, uTreeA, uTreeB }, GLINT_FRAG));
 }
-const treeM = new THREE.Group();   // 树的倒影
-mirror.add(treeM);
-treeM.add(mirrorPoints(tree.children[0]));
 
-// 树顶的星星（十字光芒）
+// ---- 树顶的星星：十字光芒 + 一个小小的原子光环 ----
 const glowTex = canvasTex(128, 128, (g, s) => {
   const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
   grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.12, 'rgba(230,240,255,0.95)');
-  grd.addColorStop(0.35, 'rgba(130,170,255,0.35)');
-  grd.addColorStop(1, 'rgba(60,90,255,0)');
+  grd.addColorStop(0.12, 'rgba(240,245,255,0.95)');
+  grd.addColorStop(0.35, 'rgba(160,190,255,0.35)');
+  grd.addColorStop(1, 'rgba(80,110,255,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, s, s);
 });
@@ -1298,7 +1723,7 @@ const flareTex = canvasTex(512, 512, (g, s) => {
   const ray = (len, wid, alpha) => {
     const grd = g.createLinearGradient(0, 0, len, 0);
     grd.addColorStop(0, `rgba(255,255,255,${alpha})`);
-    grd.addColorStop(0.4, `rgba(200,220,255,${alpha * 0.45})`);
+    grd.addColorStop(0.4, `rgba(210,225,255,${alpha * 0.45})`);
     grd.addColorStop(1, 'rgba(150,180,255,0)');
     g.fillStyle = grd;
     g.beginPath(); g.moveTo(0, -wid); g.lineTo(len, 0); g.lineTo(0, wid); g.closePath(); g.fill();
@@ -1309,52 +1734,49 @@ const flareTex = canvasTex(512, 512, (g, s) => {
 });
 const star = new THREE.Group();
 star.position.set(0, TREE_H + 0.25, 0);
-const starFlare = sprite(flareTex, 5.6, 5.6);
-star.add(sprite(glowTex, 7, 7, 0.3), sprite(glowTex, 2.2, 2.2), starFlare);
+const starFlare = sprite(flareTex, 4.6, 4.6);
+star.add(sprite(glowTex, 6, 6, 0.3), sprite(glowTex, 1.8, 1.8), starFlare);
 star.scale.setScalar(0.001);
 stage.add(star);
-const starM = star.clone();   // 星星的倒影
-starM.traverse(o => (o.renderOrder = -2));
-mirror.add(starM);
-
-// 绕着树转的光环（有一颗亮点在跑）
-const uRingA = { value: 0 };
-const rings = [
-  { r: 4.1, y: 1.3, tilt: 0.1, speed: 0.45 },
-  { r: 2.9, y: 3.7, tilt: -0.14, speed: -0.6 },
-].map(d => {
-  const n = Math.round(d.r * 380);
-  const pos = [], ang = [], size = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    pos.push(Math.cos(a) * d.r + rand(-0.03, 0.03), rand(-0.03, 0.03), Math.sin(a) * d.r + rand(-0.03, 0.03));
-    ang.push(a);
-    size.push(rand(0.05, 0.09));
+const uOrbitA = { value: 0 };
+const orbit = (() => {
+  const pos = [], ang = [], which = [], size = [];
+  for (let w = 0; w < 2; w++) {
+    for (let i = 0; i < 700; i++) {
+      pos.push(0, 0, 0);
+      ang.push((i / 700) * Math.PI * 2);
+      which.push(w);
+      size.push(rand(0.025, 0.045));
+    }
   }
-  const uHead = { value: Math.random() * 6 };
-  const ring = makePoints(geometry({ position: [pos, 3], aAng: [ang, 1], aSize: [size, 1] }), `
-    attribute float aAng; attribute float aSize;
-    uniform float uPx, uHead, uDir, uRingA, uMirror;
+  const pts = makePoints(geometry({ position: [pos, 3], aAng: [ang, 1], aWhich: [which, 1], aSize: [size, 1] }), `
+    attribute float aAng; attribute float aWhich; attribute float aSize;
+    uniform float uClock, uPx, uOrbitA;
     varying vec3 vColor; varying float vA;
     void main() {
-      vec3 p = position;
+      // 两个斜着的椭圆，像原子的轨道
+      vec3 p = vec3(cos(aAng) * 0.95, 0.0, sin(aAng) * 0.38);
+      float t = aWhich < 0.5 ? 0.45 : -0.45;
+      p = vec3(p.x * cos(t) - p.y * sin(t), p.x * sin(t) + p.y * cos(t), p.z);
+      float head = mod(uClock * (aWhich < 0.5 ? 1.6 : -1.3) - aAng, 6.2831853);
+      float tail = exp(-head * 1.5);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
-      float d = mod(uDir * (uHead - aAng), 6.2831853);   // 离亮点多远
-      float tail = exp(-d * 2.0);
-      vColor = mix(vec3(0.45, 0.6, 1.0), vec3(1.0), tail);
-      vA = uRingA * (0.25 + 1.3 * tail);${MIRROR_FADE('0.3', '0.55')}
-      gl_PointSize = uPx * aSize * (1.0 + 1.6 * tail) / -mv.z;
-    }`, { uHead, uDir: { value: Math.sign(d.speed) }, uRingA });
-  ring.position.y = d.y;
-  ring.rotation.set(d.tilt, 0, d.tilt * 0.6);
-  stage.add(ring);
-  const ringM = mirrorPoints(ring);   // 光环的倒影
-  ringM.position.copy(ring.position);
-  ringM.rotation.copy(ring.rotation);
-  mirror.add(ringM);
-  return { ring, uHead, speed: d.speed };
-});
+      vColor = mix(vec3(0.6, 0.85, 1.0), vec3(1.0), tail);
+      vA = uOrbitA * (0.35 + 1.2 * tail);
+      gl_PointSize = min(uPx * aSize * (1.0 + 1.5 * tail) / -mv.z, 40.0);
+    }`, { uOrbitA });
+  star.add(pts);
+  return pts;
+})();
+
+// 树和星星在地上的倒影
+const treeM = new THREE.Group();
+mirror.add(treeM);
+treeM.add(mirrorPoints(treeGroup.children[0]), mirrorPoints(treeGroup.children[1]));
+const starM = star.clone();
+starM.traverse(o => (o.renderOrder = -2));
+mirror.add(starM);
 
 // 地面：深色、会反光的雪地（倒影从下面透上来），中间有一圈柔光
 const uGroundA = { value: 0 };
@@ -1403,29 +1825,46 @@ stage.add(floor);
     }`, { uGroundA }));
 }
 
+
 function updateTree(t, dt) {
-  const s = t - T.tree;
-  uForm.value = clamp01(s / 2.4);
-  const flash = Math.exp(-Math.pow(s - 2.0, 2) * 3);   // 树长好的那一下闪一下
-  uBright.value = 1 + 0.5 * flash;
-  const sp = smooth((s - 1.6) / 0.6) + 0.6 * flash;
-  star.scale.setScalar(Math.max(0.001, sp * (1 + 0.06 * Math.sin(uClock.value * 3))));
-  starFlare.material.rotation = Math.sin(uClock.value * 0.4) * 0.06;
-  uRingA.value = smooth((s - 1.8) / 1.5);
+  // 地面：开场穿越星空时先不显示
   uShow.value = smooth((t - 0.8) / 0.8);
   floor.visible = uShow.value > 0.01;
-  uGroundA.value = uShow.value * (0.35 + 0.65 * smooth((s - 0.5) / 2));
-  tree.rotation.y += dt * 0.15;
-  treeM.rotation.y = tree.rotation.y;
+  uGroundA.value = uShow.value * (0.35 + 0.65 * smooth((t - T.weave) / 2));
+  // 光环从礼物里冒出来 → 塌成星河
+  uEmerge.value = smooth((t - T.rings) / 1.4);
+  uRingsA.value = smooth((t - T.rings) / 0.5);
+  uSpin.value += dt * (1.3 - 1.0 * smooth((t - T.disc) / 2));
+  uMorph.value = clamp01((t - T.disc) / 2.4);
+  uDiscRot.value += dt * 0.07;
+  uRim.value = smooth((t - T.disc - 0.6) / 1.0) * (1 - 0.7 * smooth((t - T.weave - 1) / 2.5));
+  // 金色光柱
+  uGrow.value = clamp01((t - T.gold) / 2.0);
+  uGoldA.value = 1 - 0.6 * smooth((t - T.weave - 1.5) / 2.5);
+  // 白色光丝
+  uTreeA.value = smooth((t - T.weave + 0.6) / 0.8);
+  uWeave.value = clamp01((t - T.weave) / 3.0);
+  const s = t - T.star;
+  const flash = Math.exp(-Math.pow(s - 0.3, 2) * 6);
+  uTreeB.value = 1 + 0.35 * flash;
+  treeGroup.rotation.y += dt * 0.12;
+  treeM.rotation.y = treeGroup.rotation.y;
+  // 树顶星星
+  const sp = smooth(s / 0.7) + 0.5 * flash;
+  star.scale.setScalar(Math.max(0.001, sp * (1 + 0.05 * Math.sin(uClock.value * 3))));
+  starFlare.material.rotation = Math.sin(uClock.value * 0.4) * 0.06;
+  uOrbitA.value = smooth((s - 0.4) / 1.2);
+  orbit.rotation.y = uClock.value * 0.5;
   starM.scale.copy(star.scale);
-  // 树长出来以后，地上的光圈从暖金色变成冷蓝色
-  const grown = smooth((s - 0.6) / 2.0);
-  if (s > 0) {
+  starM.children[3].rotation.y = orbit.rotation.y;
+  // 地上的光圈：礼物发光时是暖金色，星河铺开后变成冷蓝色
+  const grown = smooth((t - T.disc) / 2.0);
+  if (t > T.open) {
     uPoolCol.value.set('#ffc978').lerp(new THREE.Color('#5f7dff'), grown);
     uPool.value = Math.max(uPool.value, 0.3 * grown);
   }
-  for (const r of rings) r.uHead.value += dt * r.speed;
 }
+
 
 // ================= 8. 烟花（最后在左上方的天空放） =================
 const rockets = [];
@@ -1556,15 +1995,47 @@ if (window.WeixinJSBridge) WeixinJSBridge.invoke('getNetworkType', {}, playMusic
 else document.addEventListener('WeixinJSBridgeReady', () => WeixinJSBridge.invoke('getNetworkType', {}, playMusic), false);
 if (params.get('to')) playMusic();   // 有些浏览器允许，不允许就等用户点一下
 
-// ================= 镜头：故事发生时靠近礼物，圣诞树炸出来时拉远看整棵树 =================
+// ================= 镜头 =================
+// 讲故事时靠近圣诞老人和礼物；礼物打开后拉远看光环，再贴着星河，跟着树往上，最后拉远看整棵树
+function storyCam(t) {   // 返回 [相机位置, 看向哪里]，都是相对树根（stage）的坐标
+  const story = smooth((t - 2.4) / 2.6);
+  const focus = V(portrait ? -0.85 : -1.65, 1.6, 0);   // 圣诞老人和礼物中间
+  const target = V(-stage.position.x, camY, 0).lerp(focus, story);
+  return [V(target.x, target.y + 0.4 * story, camDist * (1 - zoomIn * story)), target];
+}
+function camKeys() {
+  const D = camDist, sx = stage.position.x;
+  const [p0, a0] = storyCam(T.open);
+  return [
+    [T.open, p0, a0],
+    [T.rings + 1.5, V(-0.6, CORE_Y + 1.4, D * 0.86), V(-0.9, CORE_Y - 1.1, 0)],   // 光环升起来，圣诞老人跳回鹿背
+    [T.disc + 0.8, V(0, CORE_Y + 1.0, D * 0.8), V(0, CORE_Y - 1.2, 0)],           // 驯鹿飞走，光环塌下来
+    [T.disc + 2.1, V(0, 1.6, D * 0.58), V(0, 0.9, 0)],                            // 贴着星河
+    [T.gold + 1.4, V(0, 2.0, D * 0.62), V(0, 2.6, 0)],                            // 看金色光柱升起来
+    [T.weave + 1.4, V(0, 4.6, D * 0.8), V(0, 3.2, 0)],                            // 旋涡织成树
+    [T.weave + 2.9, V(0, 5.6, D * 0.62), V(0, 5.6, 0)],                           // 镜头跟到树顶
+    [T.write - 0.3, V(-sx, camY + 5.0, D), V(-sx, camY - 0.4, 0)],                // 拉远：横屏时树在左边，右边写贺卡
+  ];
+}
+const camFrom = new THREE.Vector3(), camTo = new THREE.Vector3();
 function updateCamera(t) {
-  const story = smooth((t - 2.4) / 2.6) * (1 - smooth((t - T.tree - 0.2) / 2.4));
-  const focus = V(stage.position.x + (portrait ? -0.85 : -1.65), 1.6, 0);   // 圣诞老人和礼物中间
-  const target = V(0, camY, 0).lerp(focus, story);
-  const dist = camDist * (1 - zoomIn * story);
+  if (t < T.open) {
+    const [p, a] = storyCam(t);
+    camFrom.copy(p); camTo.copy(a);
+  } else {
+    const keys = camKeys();
+    let i = 0;
+    while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+    const [t0, p0, a0] = keys[i], [t1, p1, a1] = keys[i + 1];
+    const k = smooth((t - t0) / (t1 - t0));
+    camFrom.lerpVectors(p0, p1, k);
+    camTo.lerpVectors(a0, a1, k);
+  }
+  camFrom.add(stage.position);
+  camTo.add(stage.position);
   const sway = uClock.value;
-  camera.position.set(target.x + Math.sin(sway * 0.12) * 0.8, target.y + 0.4 * story + Math.sin(sway * 0.09) * 0.2, dist);
-  camera.lookAt(target);
+  camera.position.set(camFrom.x + Math.sin(sway * 0.12) * 0.6, camFrom.y + Math.sin(sway * 0.09) * 0.15, camFrom.z);
+  camera.lookAt(camTo);
 }
 
 // ================= 动画循环 =================
@@ -1577,7 +2048,7 @@ function frame(now) {
   uClock.value += dt;
 
   if (started) {
-    elapsed += dt;
+    if (!params.has('freeze')) elapsed += dt;   // 调试用：?t=12&freeze 停在第 12 秒
     const t = elapsed;
     updateWarp(t, dt);
     if (t > 1.0 && !firstMeteor) { firstMeteor = true; shootingStar(); nextMeteor = t + rand(6, 9); }
