@@ -126,8 +126,8 @@
   <button id="copyBtn">复制链接</button>
 </div>
 <div id="toast"></div>
-<!-- 背景音乐：想换歌就把 music/bgm.mp3 换成你自己的 mp3（文件名保持不变） -->
-<audio id="bgm" src="music/bgm.mp3" loop preload="auto"></audio>
+<!-- 背景音乐：音量和开头 3 秒的淡入已经做在 mp3 里（iPhone 不能用代码调音量）。换歌就把 music/bgm.mp3 换掉，再把 ?v=2 改成 ?v=3，微信才不会用旧的 -->
+<audio id="bgm" src="music/bgm.mp3?v=2" loop preload="auto"></audio>
 <button id="musicBtn" class="off" title="音乐">🎵</button>
 
 <!-- 旧版 iOS 微信不支持 importmap，用这个补上 -->
@@ -1928,14 +1928,14 @@ function begin() {
   started = true;
   elapsed = parseFloat(params.get('t') || '0');   // 调试用：?t=10 直接跳到第 10 秒
 
-  // 点“开始”时音乐从 0 秒起播，并在约 0.6 秒内柔和淡入（iPhone 不能用代码改音量，会直接响起）
+  // 点“开始”时音乐从 0 秒起播。mp3 开头本身有 3 秒淡入（iPhone 也有效），安卓和电脑上再用代码淡入一次
   bgm.currentTime = 0;
   bgm.volume = 0;
   const fadeIn = setInterval(() => {
     if (bgm.paused) return;                         // 音乐还没响就先等着
-    bgm.volume = Math.min(0.6, bgm.volume + 0.05);  // 0.6 = 最后的音量，和下面的 bgm.volume = 0.6 一起改
-    if (bgm.volume >= 0.6) clearInterval(fadeIn);
-  }, 50);                                           // 改成 100 就是 1.2 秒淡入
+    bgm.volume = Math.min(1, bgm.volume + 0.05);    // 1 = 最后的音量（和 iPhone 一样大），和下面的 bgm.volume = 1 一起改
+    if (bgm.volume >= 1) clearInterval(fadeIn);
+  }, 50);                                           // 改成 100 就是 2 秒淡入
 }
 document.getElementById('goBtn').onclick = begin;
 nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') begin(); });
@@ -1970,7 +1970,7 @@ document.getElementById('copyBtn').onclick = async () => {
 // 点“开始”、点屏幕任何地方、或在微信里打开时（WeixinJSBridgeReady）都会尝试播放。
 const bgm = document.getElementById('bgm');
 const musicBtn = document.getElementById('musicBtn');
-bgm.volume = 0.6;   // 音量 0 到 1（只在安卓和电脑上有效，iPhone 只能用手机音量键）
+bgm.volume = 1;     // 音量 0 到 1（只在安卓和电脑上有效）。音量已经做在 mp3 里，1 = 和 iPhone 一样大
 let musicWanted = true;          // 用户没有手动关掉音乐
 function setMusicIcon() {
   musicBtn.className = bgm.paused ? 'off' : 'on';
